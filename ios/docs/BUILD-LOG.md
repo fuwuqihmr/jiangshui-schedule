@@ -723,6 +723,46 @@ iOS 转换口径：用 Pillow `Image.open(...).convert("RGB")` 保存，**不缩
 - **契约未变**：45 个 action、fixture `v0-2026-11-18` 与 Android 对照均未放宽；lab 是 payload 扩展，不是新 action。
 - **独立审计（task-70）**：0 个必坏编译错误、0 个疑似；中风险 2 条（`JSBridge` 回包无大小上限，数百 KB 实验课 HTML 会有一次主线程编码停顿；弱网最坏 72s 读取预算可能顶穿登录后 60s 窗口，Android 同为 90s/60s），均不阻塞本轮。actool 产物、真实 lab 页面大小、图标切换保持需 CI/真机。
 
+## 第 25 轮：iOS 系统日历写入适配 + 权限映射修正（1.5.2 / 70，2026-12-08，未编译未真机）
+
+本轮由 task-71（实现）、task-72（只读审计）与 task-73（门禁/测试/文档）收口。产品代码只改 `Services/CalendarService.swift`（399 行）；本文件记录门禁、回归、版本与已知限制。
+
+### 25.1 根因与改动
+
+| 面 | 内容 |
+| --- | --- |
+| 根因 1：专用日历建不出 | 旧 `findCalendar` / `ensureCalendar` 只认 `.local` 源。现代 iPhone 常常只有 iCloud/Exchange 源，本地日历可能被系统隐藏；结果每次同步都回「没有可用日历」或「不可写」。 |
+| 修复 1 | `findCalendar` 先按保存的 `calendarIdentifier` 找回，再按名称兜底并回写 id，不再限定 `.local`；`ensureCalendar` 复用已有日历，旧 local 日历在机器有 calDAV/Exchange 时迁移到非 local 候选源；候选源按默认源优先、远程源优先、local 兜底排序，跳过 subscribed/birthdays，按 `sourceIdentifier` 去重。 |
+| 根因 2：权限映射 | 旧映射把 `raw == 3` 与 `raw == 4` 都当 `granted`；但本 App 需要读日历才能找回专用日历，4（只写）应归 `denied`。代码注释口径：0 notDetermined、1 restricted、2 denied、3 fullAccess/authorized、4 writeOnly。 |
+| 修复 2 | `permissionState()` 只有 `raw == 3` 返回 `granted`，`raw == 1 || raw == 2 || raw == 4` 返回 `denied`，其余按 asked 兜底；`authorized()` 只认 3，`denied()` 认 1/2/4，代码中不再出现 `raw == 5`。`status.available` 仍恒为 true，`writable` 由 `allowsContentModifications` 决定。 |
+| 版本 | `project.yml` 三处（base :20 / 主 App :56 / Widget :79）`CURRENT_PROJECT_VERSION` 69→70；`gen-pbxproj.mjs` 的 `BUILD` 69→70，`VERSION` 与三处 `MARKETING_VERSION` 保持 1.5.2；重生成的 pbxproj 主 App 与 Widget 均为 1.5.2 / 70。 |
+| 门禁 | 新增 F16（+1，总数 51→52）：权限映射、`authorized()`/`denied()`、`findCalendar` identifier 优先/名称兜底/不限 local、`ensureCalendar` 复用/迁移/自建、`status.available` 恒 true、四个错误码与 5000 条/200/200/1000 上限。 |
+| 回归 | 新增 `ios/tests/calendar-sync.test.mjs` 5 条 source-scan；`full-suite.test.mjs` 改 52 项；iOS 测试 88→93。 |
+| 本机 git 回退 | 本机 git.exe 被 Windows 应用控制策略拦截（spawn 报 UNKNOWN，不是 ENOENT）；`check-ios.mjs` 的 E1/E2 在仓库含 `.git` 且 git 启动失败时退化为磁盘扫描 + Node 计算 git blob SHA-1（仓库全 LF），CI/Mac 有 git 时仍走 `git ls-files` / `git hash-object`，口径不变。 |
+
+### 25.2 门禁变异（临时副本，已清理）
+
+| 变异 | 结果 |
+| --- | --- |
+| 把 `raw == 3` 改成 `raw == 3 \|\| raw == 4`，并从 denied 去掉 4 | F16 FAIL（必须 3 才 granted；必须 1/2/4 归 denied；不得把 4 并入 granted） |
+| `findCalendar` 名称扫描追加 `calendar.source.sourceType == .local` | F16 FAIL（findCalendar 不得限定 .local 源） |
+| 删 `findCalendar` 的 identifier 优先块 | F16 FAIL（缺少按已保存 calendarIdentifier 找回的路径 / 未排除空 id） |
+| 迁移分支 `candidateSources().filter { $0.sourceType != .local }` 改回 `candidateSources()` | F16 FAIL（迁移时未过滤 local、回退到非 local 候选源） |
+
+### 25.3 本机结果（2026-12-08）
+
+- `gen-pbxproj` 连跑两次：RC=0；pbxproj sha256 前/中/后均为 `472dd3537b87efc1bdffa83792e87348efdee9fa85e5a8c58c79f39612531156`（幂等）；主 App Swift 41 个（共享 1 个）/ 资源 3 个 / 文件引用 51 条，Widget `JiangshuiWidgetsExtension` 3 个 / 资源 0 / iOS 16.1 / bundle `cn.local.tomorrow.widgets`，web folder reference 1 个。
+- `node ios/tools/check-ios.mjs`：**52 项，ok 52，fail 0，退出码 0**；F9「project.yml 3 处版本与 pbxproj 4 个配置均为 1.5.2 / 70」；E1「清单与工作树一致：188 个文件」，E2「blob 一致：188 个文件；聚合指纹 `b244f1eadd1105d61ee82b1e153b9df425d123b0e8aad7936665943be4af234b`（仅诊断）」。
+- `node --test ios/tests/`：**93 tests / 93 pass / 0 fail**。
+- `node --test tests/*.test.mjs`（web v1.5.2）：**436 tests / 436 pass / 0 fail**。
+- 未 commit / push。
+
+### 25.4 已知限制 / 未证明（不要当成已解决）
+
+- **没有把逐条 `commit:true` 改成批量 commit**：本轮保留 `saveCalendar(commit:true)`、`store.save(...,commit:true)`、`remove(...,commit:true)`。未改批量提交，是因为 `eventIdentifier` 在 commit 之前是否可用尚未验证，且失败回滚的计数语义会改变（当前是「逐条成功才记 id、失败回滚已写 id」）。
+- **大会话二次同步可能接近网页 30s 上限**：300–600 条事件逐条提交，第二次同步（先删后写）可能超时。真机验证时必须专门跑一次「写入 → 再次写入同一份课表」；若超时另开任务优化（批量 commit / 增量同步），不得在本轮门禁里把 `commit:true` 当缺陷拦掉。
+- **未编译、未真机**：本机无 Xcode；F16 与 5 条测试只证明源码形状。iOS 16 `requestAccess(to:)` / iOS 17+ `requestFullAccessToEvents` 的实际返回状态（3/4）、iCloud/Exchange 日历可写性、专用日历迁移、300–600 条逐条提交耗时、EventKit 权限弹窗，都必须 CI + 真机 + 学校课表验证。
+
 ## 尚未取得的证据（不要当成已通过）
 
 | 项 | 需要什么 |

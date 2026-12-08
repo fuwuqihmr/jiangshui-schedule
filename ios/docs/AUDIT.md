@@ -3,9 +3,9 @@
 - 项目根：`D:\JS\pkg\02-项目源码\course-change`
 - 审计对象：`ios/`（WKWebView 壳 + 原生服务 + 资源 + 工程文件）
 - 审计者：verifier（独立静态校验）
-- 审计日期：2026-10-27（初版）；2026-10-30（第 11 轮基线/门禁同步）；2026-10-30（第 12 轮：F10 扩展 + F11/F12，门禁 46 项）；2026-11-03（task-34：Widget 扩展 + A5/A6 分 target，门禁 47 项）；2026-11-03（task-35：G1 实时活动，门禁 48 项）；2026-11-24（task-42：B1–B5 换 45 action fixture、E1–E2 换共享层 manifest，门禁仍 48 项）；2026-11-24（task-45：公开仓 ios-ci 首次真实编译 run 45417661000，门禁/测试仍 48/66）；2026-11-24（task-47：考试三字段透传，F8 增第 8 节，iOS 测试 66→72）；2026-11-25（task-55：P0 页面服务自愈 + 登录等待时钟，门禁 48→50，iOS 测试 72→82）；2026-11-25（task-58/59 收口：reading 页面换代与旧导航身份校验并入 F14/F13，仍 50 项、82 测试）；2026-11-25（task-62/task-64：回前台加载会话与 1.5s terminate 看门狗并入 F13，仍 50 项；iOS 测试 82→83）；2026-11-27（task-69：v1.5.2 实验课四字段透传 + 备选图标主题，门禁 50→51，iOS 测试 83→88）
+- 审计日期：2026-10-27（初版）；2026-10-30（第 11 轮基线/门禁同步）；2026-10-30（第 12 轮：F10 扩展 + F11/F12，门禁 46 项）；2026-11-03（task-34：Widget 扩展 + A5/A6 分 target，门禁 47 项）；2026-11-03（task-35：G1 实时活动，门禁 48 项）；2026-11-24（task-42：B1–B5 换 45 action fixture、E1–E2 换共享层 manifest，门禁仍 48 项）；2026-11-24（task-45：公开仓 ios-ci 首次真实编译 run 45417661000，门禁/测试仍 48/66）；2026-11-24（task-47：考试三字段透传，F8 增第 8 节，iOS 测试 66→72）；2026-11-25（task-55：P0 页面服务自愈 + 登录等待时钟，门禁 48→50，iOS 测试 72→82）；2026-11-25（task-58/59 收口：reading 页面换代与旧导航身份校验并入 F14/F13，仍 50 项、82 测试）；2026-11-25（task-62/task-64：回前台加载会话与 1.5s terminate 看门狗并入 F13，仍 50 项；iOS 测试 82→83）；2026-11-27（task-69：v1.5.2 实验课四字段透传 + 备选图标主题，门禁 50→51，iOS 测试 83→88）；2026-12-08（task-73：系统日历写入适配 + 权限映射修正，版本 1.5.2 / 70，门禁 51→52，iOS 测试 88→93）
 - 本机环境：Windows（无 Xcode、无 swiftc、无模拟器）；Node v24.21.0（DSH bundled）
-- 结论：**`node ios/tools/check-ios.mjs` 51/51 ok，fail 0，退出码 0；`node --test ios/tests/` 88/88 pass；`node --test tests/*.test.mjs`（web v1.5.2）436/436 pass。未发现可由静态手段确认的产品缺陷。另由公开仓 `ios-ci` 的 run `45417661000` 完成 Debug/Release/真机三配置真实编译（0 error；warning 未清零，见 §1.5），产物 IPA 3,397,722 B / `b9282267…62706`；未签名、未真机。**
+- 结论：**`node ios/tools/check-ios.mjs` 52/52 ok，fail 0，退出码 0；`node --test ios/tests/` 93/93 pass；`node --test tests/*.test.mjs`（web v1.5.2）436/436 pass。未发现可由静态手段确认的产品缺陷。另由公开仓 `ios-ci` 的 run `45417661000` 完成 Debug/Release/真机三配置真实编译（0 error；warning 未清零，见 §1.5），产物 IPA 3,397,722 B / `b9282267…62706`；未签名、未真机。**
 
 > 说明：本机无法编译 Swift、无法启动 WKWebView/Network.framework、无法跑真机，因此本审计只覆盖「静态可判定的结构与契约一致性」。编译、签名、运行时行为见 §6「未验证（需 Mac）」。
 
@@ -30,7 +30,7 @@ NODE="C:/Users/19890/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/node/bin
 ### 1.2 全量检查与测试
 
 ```bash
-# 静态检查：51 项，退出码 0=全绿 / 1=有 fail
+# 静态检查：52 项，退出码 0=全绿 / 1=有 fail
 node ios/tools/check-ios.mjs
 
 # 测试：Node 24 在 Windows 下不会递归展开目录参数，
@@ -55,7 +55,7 @@ node ios/tools/check-ios.mjs --write-shared-manifest
 # 已登记：ios/tools/shared-layer-manifest.json（formatVersion=1，188 个文件）
 ```
 
-E1 只报 `missing` / `extra`（清单与 `git ls-files -c -o --exclude-standard -- web android` 的集合差异），E2 只报 `changed`（逐文件 blob 不同）；排除 `*.apk` / `*.zip` / `*/build/*` / `*/.gradle/*`。聚合哈希仅用于诊断，不再是门禁口径。`check-ios.mjs` 内置 git 解析回退（PATH → DSH/MSYS/Git for Windows），不依赖外部 sha256sum。
+E1 只报 `missing` / `extra`（清单与 `git ls-files -c -o --exclude-standard -- web android` 的集合差异），E2 只报 `changed`（逐文件 blob 不同）；排除 `*.apk` / `*.zip` / `*/build/*` / `*/.gradle/*`。聚合哈希仅用于诊断，不再是门禁口径。`check-ios.mjs` 优先调用 `git hash-object` 规范化 blob；Windows 上 git 可执行文件被应用控制策略拦截（`spawnSync` 报 ENOENT / UNKNOWN / EACCES / EPERM）时，若仓库含 `.git` 则退化为磁盘扫描并用 Node 计算 git blob SHA-1（仓库全 LF、无 `.gitattributes`），CI/Mac 有 git 时行为不变；不依赖外部 sha256sum。
 
 ### 1.5 真实编译证据（2026-11-24，公开仓 ios-ci）
 
@@ -77,7 +77,7 @@ E1 只报 `missing` / `extra`（清单与 `git ls-files -c -o --exclude-standard
 
 ---
 
-## 2. 通过项（51/51）
+## 2. 通过项（52/52）
 
 执行命令：`node ios/tools/check-ios.mjs`（每条检查的单项命令见 §1.3）。
 
@@ -179,7 +179,13 @@ E1 只报 `missing` / `extra`（清单与 `git ls-files -c -o --exclude-standard
 | --- | --- | --- | --- |
 | F15 | AppIconWater 资产（单张 1024 universal/ios、PNG 1024×1024 8-bit RGB 无 alpha、sha256 `011d8be0…ffcb0b`）；project.yml / gen-pbxproj / pbxproj 三处 `ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES=AppIconWater` 只在主 App；`ThemeControlling.applyIconTheme`、ThemeController 的 `alternateIconName == desired` 比较与 `setAlternateIconName`；`BridgeDispatcher.saveState` 保存成功后按 `iconTheme` 应用；`AppEnvironment.didBecomeActive` 只校准一次 | `Resources/Assets.xcassets/AppIconWater.appiconset/`、`Services/ThemeController.swift`、`Web/BridgeDispatcher.swift`、`App/AppEnvironment.swift`、`project.yml`、`tools/gen-pbxproj.mjs`、`Jiangshui.xcodeproj/project.pbxproj` | ok（资产、三处工程设置、切换链路、回前台校准均在位） |
 
-### 测试（88/88 pass）
+### J. 系统日历（F16，全 ok）
+
+| 编号 | 检查内容 | 关键证据 | 结果 |
+| --- | --- | --- | --- |
+| F16 | 权限映射：`permissionState()` 读取 `authorizationStatus(for:.event).rawValue`，`raw == 3` 才返回 `granted`，`raw == 1 || raw == 2 || raw == 4` 返回 `denied`，全文件不得出现 `raw == 5`，两个分支各恰好一次并保留 `defaults.bool(askedKey) ? denied : prompt`；`authorized()` 只认 3，`denied()` 认 1/2/4。`findCalendar` 先按保存的 `calendarIdentifier` 找回、再按名称兜底并回写 id，不限定 `.local`；`ensureCalendar` 复用已有日历、旧 local 可迁移到 calDAV/Exchange、自建时设置 title/source 并保存 `calendarId`；`status.available` 恒 true、`writable` 由 `allowsContentModifications` 决定；四个日历错误码与 5000 条 / 200 / 200 / 1000 上限齐全 | `Services/CalendarService.swift`、`Web/BridgeDispatcher.swift`、`ios/tests/calendar-sync.test.mjs` | ok（3=granted、1/2/4=denied，identifier 优先且不限 local，候选源可回退，available 恒 true） |
+
+### 测试（93/93 pass）
 
 | 测试文件 | 覆盖 |
 | --- | --- |
@@ -193,7 +199,8 @@ E1 只报 `missing` / `extra`（清单与 `git ls-files -c -o --exclude-standard
 | `ios/tests/exam-passthrough.test.mjs` | exams 只有 JSON 数组才透传、examFetchedAt/examError 非空才写、examError 五类白名单外归 other 且只归一一次、未知字段不污染 rows/totalWeeks/semesterId、三字段顺序在 persist/finish 之前 |
 | `ios/tests/p0-fixes.test.mjs` | P0 页面服务自愈（isHealthy/stop 可重入/waiting 1.5s/failed·cancelled 先清理再恢复/单一 onFailure）、WebHost 错误卡片与 stop→start 重试、0.4s 自动重试一次、RootView 重试按钮；登录 180s/6s 时钟、后台暂停、xskb 先 leaveLogin、reading 四处复位（read() 本身只置位）；WebHost 回前台 beginLoadSession 分轮、自动重试轮不清零、terminate 合并守卫与 1.5s 看门狗四条件 |
 | `ios/tests/v152-sync.test.mjs` | 实验课 labHtml/labFetchedAt/labError 非空才透传、labHttpStatus 按 hasKey 保留 0、payload 只多 4 个登记键、AppIconWater 1024 RGB、工程三处 alternate 只在主 App、saveState 应用与回前台只校准一次 |
-| `ios/tests/full-suite.test.mjs` | 51 项齐全且全 ok、formatResults 汇总、CLI 退出码 0 |
+| `ios/tests/calendar-sync.test.mjs` | 权限映射 3 / 1 / 2 / 4、`authorized`/`denied` 集合、`findCalendar` identifier 优先与名称兜底、`ensureCalendar` 复用/迁移/自建、`status.available` 恒 true 与四个错误码/上限 |
+| `ios/tests/full-suite.test.mjs` | 52 项齐全且全 ok、formatResults 汇总、CLI 退出码 0 |
 | `ios/tests/fixtures/bridge-actions.json` | v0-2026-11-18 权威 action 清单（45 个，含 level/webUsage/payload/response、8 个 callback） |
 
 ---
@@ -203,7 +210,7 @@ E1 只报 `missing` / `extra`（清单与 `git ls-files -c -o --exclude-standard
 **无。** 最终两轮复跑结果一致：
 
 ```text
-汇总：51 项，ok 51，fail 0
+汇总：52 项，ok 52，fail 0
 全绿，退出码：0
 ```
 
@@ -233,7 +240,7 @@ E1 只报 `missing` / `extra`（清单与 `git ls-files -c -o --exclude-standard
 
 ### 4.1 门禁变异测试（临时副本，未改被测文件）
 
-2026-10-30/11-03/11-24/11-25 对 F10–F12、A5/A6/A11、G1、B1–B5、F8 与 F13/F14 做单点变异，确认断言不是空转（临时目录已清理，跑法：复制 `ios/` 到临时根，改一个点，再 `runChecks(tempRoot)` 只筛目标编号；临时根没有 `web/`，A7 的 web 目录检查会连带报环境缺失，不纳入结论）：
+2026-10-30/11-03/11-24/11-25/12-08 对 F10–F12、A5/A6/A11、G1、B1–B5、F8、F13/F14、F15 与 F16 做单点变异，确认断言不是空转（临时目录已清理，跑法：复制 `ios/` 到临时根，改一个点，再 `runChecks(tempRoot)` 只筛目标编号；临时根没有 `web/`，A7 的 web 目录检查会连带报环境缺失，不纳入结论）：
 
 | 变异点 | 预期 | 实测 |
 | --- | --- | --- |
@@ -289,6 +296,10 @@ E1 只报 `missing` / `extra`（清单与 `git ls-files -c -o --exclude-standard
 | F8：删 `SchoolReadController` 的 `labHtml` 非空透传块 | F8 fail | FAIL：labHtml 未做非空守卫后写入；`payload["labHtml"]` 恰好一次（实际 0 次） |
 | F15：删 project.yml 的 `ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: AppIconWater` | F15 fail | FAIL：project.yml 应恰好 1 处；主 App target 未声明 AppIconWater 备选图标 |
 | F15：删 `BridgeDispatcher` saveState 的 `applyIconTheme` 调用 | F15 fail | FAIL：applyIconTheme 应恰好 1 处；saveState 未判断/未应用/顺序失败 |
+| F16：把 `raw == 3` 改成 `raw == 3 || raw == 4` 并把 4 从 denied 去掉 | F16 fail | FAIL：权限映射必须 raw == 3 才返回 granted；必须 raw == 1 || 2 || 4 归 denied；不得把 raw == 4 并入 granted |
+| F16：`findCalendar` 的名称扫描追加 `calendar.source.sourceType == .local` | F16 fail | FAIL：findCalendar 不得限定 .local 源 |
+| F16：删 `findCalendar` 的 identifier 优先块 | F16 fail | FAIL：findCalendar 缺少按已保存 calendarIdentifier 找回的路径；未排除空 calendarIdentifier |
+| F16：迁移分支的 `candidateSources().filter { $0.sourceType != .local }` 改回 `candidateSources()` | F16 fail | FAIL：ensureCalendar 迁移时未过滤 local、回退到非 local 候选源 |
 
 **F11 的一轮返工**：最初只断言 `attachHeadlessOnMain` 内「至少一处 alpha=0.01」，只改 :179 时 :187 的 else 分支仍满足，变异没有失败。已改成按 `if parent == nil` / `else` 两个分支分别断言 `alpha=0.01`、`isUserInteractionEnabled=false`、`accessibilityElementsHidden=true`，并只要求首次挂载分支有 `insertSubview(view, at: 0)`；再跑上述三种 alpha 变异均能 FAIL 并指出具体分支。该结构断言比「函数内至少一处」更严，未来若把两条分支合并成一次赋值，需要同步更新断言而不是删掉。
 
@@ -317,6 +328,7 @@ E1 只报 `missing` / `extra`（清单与 `git ls-files -c -o --exclude-standard
 17. **P0 两处修复只能静态验形状**（task-55）：F13/F14 锁住的是 LocalServer 的健康判定/代际/顺序、WebHost 的 stop→start 与 0.4s 重试、登录时钟的常量/分支/后台通知订阅；端口真被占用时能否在 1.5s 内换端口、WKWebView 在 stop→start 后能否重新加载、真机锁屏/切后台时 180s 是否按前台时间累计，都必须真机 + 真实网络验证。`p0-fixes.test.mjs` 同样只读源码，不执行 Swift。
 18. **实验课透传与备选图标只能静态验形状**（task-69）：F8 第 8 节与 `v152-sync.test.mjs` 锁的是 `labHtml`/`labFetchedAt`/`labError` 的非空守卫、`labHttpStatus` 的 `hasKey` 语义、`web-read-lab` 日志、AppIconWater 的字节与工程三处设置、`setAlternateIconName` 的调用链；实际实验课页面渲染、iOS 是否真的切换主屏图标、后台恢复时图标是否闪回默认，都必须 CI 编译 + 真机验证。v1.5.2 尚未编译。
 19. **回前台加载会话与 terminate 看门狗只能静态验形状**（task-62/task-64）：F13 锁的是 `beginLoadSession` 四项清零、scene `.active` 顺序、自动重试轮不清零、`loadIndex` 的 `autoRound` 分支、1.5s `DispatchWorkItem` 的四条件与 `loadIndex(force: true)`；WebKit 在真机后台被回收时的 `scenePhase` 时序、回前台首次加载失败是否仍误弹、同一端口能否在 1.5s 后恢复，都必须 CI 编译 + 真机/模拟器验证。
+20. **系统日历只能静态验形状，且保留一条已知限制**（task-71/task-72/task-73）：F16 与 `calendar-sync.test.mjs` 锁的是权限映射、identifier 优先、候选源回退、`available:true` 与错误码；EventKit 实际返回 3/4 的场景、iCloud/Exchange 日历可写性、300–600 条事件逐条 `commit:true` 的二次同步耗时都必须真机验证。本轮**没有**把逐条 `commit:true` 改成批量 commit：`eventIdentifier` 在 commit 前是否可用未验证、回滚计数语义会变；大会话「写入→再次写入」若接近网页 30s 上限，需另开任务优化，不能当成已解决，也不在门禁里拦 `commit:true`。
 
 ---
 
@@ -343,7 +355,7 @@ E1 只报 `missing` / `extra`（清单与 `git ls-files -c -o --exclude-standard
 - window.open / target=_blank / 外链在 WKWebView 中的实际行为是否与 `isAllowed` 一致。
 
 ### 6.3 原生服务
-- EventKit：权限弹窗、读写日历、删除、`requestAccess(to: .event)` 在 iOS 16 的实际行为与错误码。
+- EventKit：权限弹窗、读写日历、删除、`requestAccess(to: .event)` 在 iOS 16 与 `requestFullAccessToEvents` 在 iOS 17+ 的实际行为与返回状态（3/4）；iCloud/Exchange 源能否创建专用日历、旧 local 日历迁移、300–600 条事件逐条 `commit:true` 的「写入→再次写入」耗时是否接近网页 30s 上限。
 - UNUserNotificationCenter：授权、排期、前台展示、点通知进 App、Badge、声音；`UNCalendarNotificationTrigger` 的时区/重复规则。
 - Live Activity：`ActivityAuthorizationInfo` 系统开关、锁屏/灵动岛展示、T+10 的 `.after` 结束策略、App 被杀后的活动清理、`endAll` 撤销；静态检查只能确认 API 调用与 16.1 门槛。
 - 备选图标（AppIconWater / `iconTheme=water`）：`setAlternateIconName` 是否触发系统确认、主屏图标是否立即切换、App 重启/回前台后是否保持；Asset catalog 能否把 `AppIconWater.appiconset` 编进 IPA。v1.5.2 尚未编译。
@@ -359,12 +371,12 @@ E1 只报 `missing` / `extra`（清单与 `git ls-files -c -o --exclude-standard
 
 ## 7. 审计结论
 
-- 静态检查：51 项全部通过，fail 0（`node ios/tools/check-ios.mjs` 退出码 0）。
-- 测试：iOS 88 项全部通过（`node --test ios/tests/`）；web 436 项全部通过（`node --test tests/*.test.mjs`，v1.5.2）。
+- 静态检查：52 项全部通过，fail 0（`node ios/tools/check-ios.mjs` 退出码 0）。
+- 测试：iOS 93 项全部通过（`node --test ios/tests/`）；web 436 项全部通过（`node --test tests/*.test.mjs`，v1.5.2）。
 - 共享层：`shared-layer-manifest.json` 登记 188 个文件（web 43 + android 145），E1/E2 逐文件 blob 一致（不再冻结 182 / 单一聚合哈希）。
 - 真实编译：公开仓 `ios-ci` run `45417661000`（commit `823c522`）18 步全 success，8 个 rc 全 0，check 48/48、test 66/66，三份 xcodebuild 0 error / BUILD SUCCEEDED；warning 19/17/9 行（未清零），IPA 3,397,722 B / `b9282267…62706` / arm64 / 未签名。
-- 真实缺陷：**本轮未发现可由静态手段确认的缺陷**；§5 是观察项，§6 是必须到 Mac 上补验的清单。task-34 新增 A11 后，Widget 扩展只能验证工程结构与源码门槛；task-35 新增 G1 后，Live Activity 也只验证 API 调用、16.1 门槛与 T+10 策略；task-42 的 B1–B5/E1–E2 只能验证 45 action 契约与共享层清单，task-47 的 F8 第 8 节与 `exam-passthrough.test.mjs` 只能验证考试三字段的静态透传形状；task-55 的 F13/F14 与 `p0-fixes.test.mjs` 只能验证页面服务自愈与登录时钟的源码形状（9 条变异均能红）；task-58/59 的页面换代（`readingPageURL`/`readingToken`）与旧导航身份校验（`isCurrentNavigation`）同样只是静态形状（新增 3 条变异均能红）；task-62/task-64 的回前台加载会话与 1.5s terminate 看门狗同样只是静态形状（新增 4 条变异均能红）；task-69 的 F15 与实验课透传也只是静态形状（3 条变异均能红），都不能替代 Xcode 编译/签名/真机锁屏、端口占用、灵动岛或图标切换验证。
+- 真实缺陷：**本轮未发现可由静态手段确认的缺陷**；§5 是观察项，§6 是必须到 Mac 上补验的清单。task-34 新增 A11 后，Widget 扩展只能验证工程结构与源码门槛；task-35 新增 G1 后，Live Activity 也只验证 API 调用、16.1 门槛与 T+10 策略；task-42 的 B1–B5/E1–E2 只能验证 45 action 契约与共享层清单，task-47 的 F8 第 8 节与 `exam-passthrough.test.mjs` 只能验证考试三字段的静态透传形状；task-55 的 F13/F14 与 `p0-fixes.test.mjs` 只能验证页面服务自愈与登录时钟的源码形状（9 条变异均能红）；task-58/59 的页面换代（`readingPageURL`/`readingToken`）与旧导航身份校验（`isCurrentNavigation`）同样只是静态形状（新增 3 条变异均能红）；task-62/task-64 的回前台加载会话与 1.5s terminate 看门狗同样只是静态形状（新增 4 条变异均能红）；task-69 的 F15 与实验课透传也只是静态形状（3 条变异均能红）；task-73 的 F16 与 `calendar-sync.test.mjs` 同样只验证权限映射/源回退/错误码的源码形状（4 条变异均能红），EventKit 运行时与大会话二次同步仍需真机；都不能替代 Xcode 编译/签名/真机锁屏、端口占用、灵动岛、图标切换或日历写入验证。
 - 产物：
   - `ios/tools/check-ios.mjs`：纯 Node、零第三方依赖、可重复运行。
-  - `ios/tests/{pbxproj,actions,permission,plist-bridge,baseline,reminder-schedule,live-activity,exam-passthrough,p0-fixes,v152-sync,full-suite}.test.mjs` + `tests/fixtures/bridge-actions.json` + `package.json` + `index.mjs`（目录入口，兼容 Node 24 Windows）。
+  - `ios/tests/{pbxproj,actions,permission,plist-bridge,baseline,reminder-schedule,live-activity,exam-passthrough,p0-fixes,v152-sync,calendar-sync,full-suite}.test.mjs` + `tests/fixtures/bridge-actions.json` + `package.json` + `index.mjs`（目录入口，兼容 Node 24 Windows）。
   - `ios/docs/AUDIT.md`：本文件。

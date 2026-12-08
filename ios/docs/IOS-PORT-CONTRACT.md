@@ -10,7 +10,7 @@
   共享层不再冻结单一哈希：`ios/tools/shared-layer-manifest.json` 逐文件记录 `git ls-files -c -o --exclude-standard -- web android` 的规范化 blob（排除 `*.apk` / `*.zip` / `*/build/*` / `*/.gradle/*`），当前 188 个文件（web 43 + android 145）；E1/E2 只报 missing / extra / changed。重新登记：`node ios/tools/check-ios.mjs --write-shared-manifest`。
 - 无第三方依赖（不加 SwiftPM/CocoaPods 包），只用系统框架：WebKit / EventKit / UserNotifications / UniformTypeIdentifiers / Network / Security / ActivityKit / WidgetKit。
 - 最低系统：**iOS 15.0**（为兼容 2014 款 MacBook Air 上的 Xcode 13.2.1 / iOS 15.2 SDK 而降级；iOS 16 API 已用 `if #available(iOS 16.0, *)` 回退）。Widget Extension 单独要求 **iOS 16.1**，Live Activity 代码标 `@available(iOS 16.1, *)`。
-- Bundle ID：`cn.local.tomorrow`（与 Android `applicationId` 一致）；`MARKETING_VERSION = 1.5.2`、`CURRENT_PROJECT_VERSION = 69`（对齐公开仓 v1.5.2 与 Android versionCode 69）。
+- Bundle ID：`cn.local.tomorrow`（与 Android `applicationId` 一致）；`MARKETING_VERSION = 1.5.2`、`CURRENT_PROJECT_VERSION = 70`（对齐公开仓 v1.5.2 与 Android versionCode 70）。
 - 代码风格：Swift 5.0（`project.yml` / pbxproj）；单文件尽量 <400 行，P2/P3 状态机等超长文件已在 AUDIT 登记；桥接路径禁止 `!` 强解包；错误一律转成 `BridgeFailure` 文案回给 JS，不允许 crash。
 
 ## 1. 页面承载方式（关键决策，已定）

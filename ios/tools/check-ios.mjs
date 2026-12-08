@@ -16,7 +16,7 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 
 export const BUNDLE_ID = 'cn.local.tomorrow';
 export const MARKETING_VERSION = '1.5.2';
-export const CURRENT_PROJECT_VERSION = '69';
+export const CURRENT_PROJECT_VERSION = '70';
 export const LOOPBACK_FIRST = 47851;
 export const LOOPBACK_LAST = 47860;
 export const HANDLER_NAME = 'jiangshuiBridge';
@@ -997,6 +997,24 @@ export function isSharedLayerPath(rel) {
   return true;
 }
 
+// 本机（Windows + 应用控制策略）可能没有可执行的 git；CI/Mac 上仍走 git。
+// 无 git 时用 manifest 的路径集合 + 磁盘扫描做同样口径的 missing/extra 比对，
+// 并用 git blob 规范（"blob <len>\0<content>" 的 SHA-1）计算逐文件内容，不弱化 E2。
+function diskSharedLayerPaths(root) {
+  const out = [];
+  for (const top of ['web', 'android']) {
+    walkDir(path.join(root, top), (full) => {
+      const rel = path.relative(root, full).split(path.sep).join('/');
+      if (isSharedLayerPath(rel)) out.push(rel);
+    });
+  }
+  return out.sort((a, b) => Buffer.compare(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8')));
+}
+
+function gitBlobHash(buffer) {
+  return createHash('sha1').update('blob ' + buffer.length + '\0').update(buffer).digest('hex');
+}
+
 let resolvedGit = null;
 // 有些 Windows 环境（例如 DSH 自带 node）只有 MSYS 的 git、不在 PATH。
 // 先试 PATH，再试常见的安装位置；Mac/Linux CI 上第一项即可命中。
@@ -1031,6 +1049,11 @@ function gitSharedLayerPaths(root) {
       windowsHide: true
     });
   } catch (e) {
+    // 只有「找不到 git 可执行文件」才回退；git 存在但仓库/参数错误时仍然 fail。
+    // Windows 应用控制策略可能把 git.exe 拦成 UNKNOWN/EACCES（不是 ENOENT）；
+    // 只要仓库有 .git 且失败发生在启动/访问层面，就退化为磁盘扫描；git 正常但仓库/参数错误仍 fail。
+    const spawnFailure = e && ['ENOENT', 'UNKNOWN', 'EACCES', 'EPERM'].includes(e.code);
+    if (spawnFailure && existsSync(path.join(baseRoot, '.git'))) return diskSharedLayerPaths(baseRoot);
     const message = e && e.stderr ? String(e.stderr).trim() : (e && e.message ? e.message : String(e));
     throw new Error('无法读取 git 共享层文件列表（项目根必须是 git 仓库）：' + message);
   }
@@ -1057,6 +1080,11 @@ export function hashSharedFiles(root, files) {
       windowsHide: true
     });
   } catch (e) {
+    // 无 git 时直接算 git blob（内容 + 长度头），与 git hash-object 的默认行尾口径一致（仓库全 LF）。
+    const spawnFailure = e && ['ENOENT', 'UNKNOWN', 'EACCES', 'EPERM'].includes(e.code);
+    if (spawnFailure) {
+      return files.map((rel) => ({ path: rel, blob: gitBlobHash(readFileSync(path.join(baseRoot, rel))) }));
+    }
     const message = e && e.stderr ? String(e.stderr).trim() : (e && e.message ? e.message : String(e));
     throw new Error('无法计算共享层 blob：' + message);
   }
@@ -2313,7 +2341,7 @@ export function runChecks(root) {
     return problems.length ? fail(truncateList(problems)) : pass('状态机四阶段、请假/销假/续假三表单、pageEnc 分键、15s watchdog、续假失败只记日志、返回回调一次性、考试三字段与实验课四字段透传均在位');
   });
 
-  add('F9', 'project.yml 与 pbxproj 版本常量一致（1.5.2 / 69）', () => {
+  add('F9', 'project.yml 与 pbxproj 版本常量一致（1.5.2 / 70）', () => {
     const yml = projectYml();
     const problems = [];
     const check = (label, re) => { if (!re.test(yml)) problems.push('project.yml 缺 ' + label); };
@@ -3205,6 +3233,138 @@ export function runChecks(root) {
     if (!/calibrateIconTheme\s*\(\s*\)/.test(appCode)) problems.push('AppEnvironment 的 didBecomeActive 回调未调用 calibrateIconTheme');
 
     return problems.length ? fail(truncateList(problems)) : pass('AppIconWater 为 1024 RGB，project.yml/gen-pbxproj/pbxproj 仅主 App 声明，ThemeController 比较后切换、saveState 应用、回前台只校准一次');
+  });
+
+  add('F16', 'v1.5.2 系统日历：权限映射（3=granted，1/2/4=denied）与候选源回退', () => {
+    const files = swiftFiles();
+    const source = files['Jiangshui/Services/CalendarService.swift'] || '';
+    if (!source) return fail('缺少 Jiangshui/Services/CalendarService.swift');
+    const code = stripSwift(source);
+    const problems = [];
+
+    const functionBody = (name) => {
+      const match = new RegExp('func\\s+' + name + '\\s*\\(').exec(code);
+      if (!match) return '';
+      const open = code.indexOf('{', match.index);
+      if (open < 0) return '';
+      const close = matchBalanced(code, open);
+      return close > open ? source.slice(open, close + 1) : '';
+    };
+
+    // ---- 1) EKAuthorizationStatus 映射：3=FullAccess=granted；1/2/4=restricted/denied/writeOnly=denied ----
+    const permission = functionBody('permissionState');
+    if (!permission) {
+      problems.push('无法定位 permissionState()');
+    } else {
+      if (!/let\s+raw\s*=\s*EKEventStore\.authorizationStatus\s*\(\s*for\s*:\s*\.event\s*\)\s*\.rawValue/.test(permission)) {
+        problems.push('permissionState 未读取 EKEventStore.authorizationStatus(for: .event).rawValue');
+      }
+      if (!/if\s+raw\s*==\s*3\s*\{\s*return\s*"granted"\s*\}/.test(permission)) {
+        problems.push('权限映射必须 raw == 3 才返回 granted');
+      }
+      if (!/if\s+raw\s*==\s*1\s*\|\|\s*raw\s*==\s*2\s*\|\|\s*raw\s*==\s*4\s*\{\s*return\s*"denied"\s*\}/.test(permission)) {
+        problems.push('权限映射必须 raw == 1 || 2 || 4 归 denied（4 是 writeOnly，不能算 granted）');
+      }
+      if (/raw\s*==\s*3\s*\|\|\s*raw\s*==\s*4/.test(permission)) {
+        problems.push('权限映射不得把 raw == 4（writeOnly）并入 granted');
+      }
+      if (/raw\s*==\s*5/.test(code)) problems.push('代码出现 raw == 5；EKAuthorizationStatus 没有 5，属于错映射');
+      if ((permission.match(/return\s*"granted"/g) || []).length !== 1) problems.push('permissionState 的 granted 分支应恰好 1 处');
+      if ((permission.match(/return\s*"denied"/g) || []).length !== 1) problems.push('permissionState 的 denied 分支应恰好 1 处');
+      if (!/defaults\.bool\s*\(\s*forKey\s*:\s*askedKey\s*\)\s*\?\s*"denied"\s*:\s*"prompt"/.test(permission)) {
+        problems.push('permissionState 未保留「问过但未授权 = denied，否则 prompt」的兜底');
+      }
+    }
+
+    const authorized = functionBody('authorized');
+    if (!authorized) problems.push('无法定位 authorized()');
+    else {
+      if (!/return\s+raw\s*==\s*3\b/.test(authorized)) problems.push('authorized() 必须只认 raw == 3');
+      if (/\|\||raw\s*==\s*4/.test(authorized)) problems.push('authorized() 不得把 raw == 4 当已授权');
+    }
+    const denied = functionBody('denied');
+    if (!denied) problems.push('无法定位 denied()');
+    else {
+      if (!/return\s+raw\s*==\s*1\s*\|\|\s*raw\s*==\s*2\s*\|\|\s*raw\s*==\s*4\b/.test(denied)) {
+        problems.push('denied() 必须认 raw == 1 || 2 || 4');
+      }
+      if (/raw\s*==\s*3/.test(denied)) problems.push('denied() 不得把 raw == 3 当拒绝');
+    }
+
+    // ---- 2) findCalendar：先按保存的 calendarIdentifier 找回，再按名称扫描；不得限定 .local 源 ----
+    const findCalendar = functionBody('findCalendar');
+    if (!findCalendar) {
+      problems.push('无法定位 findCalendar()');
+    } else {
+      const saved = findCalendar.search(/defaults\.string\s*\(\s*forKey\s*:\s*calendarIdKey\s*\)/);
+      const lookup = findCalendar.search(/store\.calendar\s*\(\s*withIdentifier\s*:\s*identifier\s*\)/);
+      const scan = findCalendar.search(/store\.calendars\s*\(\s*for\s*:\s*\.event\s*\)/);
+      if (saved < 0 || lookup < 0) problems.push('findCalendar 缺少按已保存 calendarIdentifier 找回的路径');
+      if (scan < 0) problems.push('findCalendar 缺少按日历名称扫描的兜底');
+      if (saved >= 0 && lookup >= 0 && scan >= 0 && !(saved < lookup && lookup < scan)) {
+        problems.push('findCalendar 必须先按 calendarIdentifier 找回，再按名称扫描');
+      }
+      if (!/identifier\.isEmpty\s*==\s*false/.test(findCalendar)) problems.push('findCalendar 未排除空 calendarIdentifier');
+      if (!/calendar\.title\s*==\s*CalendarService\.calendarName/.test(findCalendar)) problems.push('findCalendar 名称扫描未使用 CalendarService.calendarName');
+      if (!/defaults\.set\s*\(\s*calendar\.calendarIdentifier\s*,\s*forKey\s*:\s*calendarIdKey\s*\)/.test(findCalendar)) {
+        problems.push('findCalendar 命中名称后未回写 calendarIdentifier');
+      }
+      if (/source\.sourceType\s*==\s*\.local/.test(findCalendar)) {
+        problems.push('findCalendar 不得限定 .local 源（系统默认日历可能是 iCloud/Exchange，会找不到）');
+      }
+      if (/ensureCalendar\s*\(/.test(findCalendar)) problems.push('findCalendar 不应递归调用 ensureCalendar');
+    }
+
+    // ---- 3) ensureCalendar：先找回；默认源不可用时回退到非 local 候选源；只创建自己的日历 ----
+    const ensureCalendar = functionBody('ensureCalendar');
+    if (!ensureCalendar) {
+      problems.push('无法定位 ensureCalendar()');
+    } else {
+      if (!/let\s+existing\s*=\s*findCalendar\s*\(\s*\)/.test(ensureCalendar)) problems.push('ensureCalendar 未先调用 findCalendar()');
+      if (!/existing\.map\s*\{\s*\$0\.source\.sourceType\s*==\s*\.local\s*\}/.test(ensureCalendar)) {
+        problems.push('ensureCalendar 未识别「已存在的是 local 源」以便迁移');
+      }
+      if (!/store\.sources\.contains\s*\{\s*\$0\.sourceType\s*==\s*\.calDAV\s*\|\|\s*\$0\.sourceType\s*==\s*\.exchange\s*\}/.test(ensureCalendar)) {
+        problems.push('ensureCalendar 未判断是否存在 calDAV/exchange 远程源');
+      }
+      if (!/let\s+sources\s*=\s*migrate\s*\?\s*candidateSources\s*\(\s*\)\.filter\s*\{\s*\$0\.sourceType\s*!=\s*\.local\s*\}\s*:\s*candidateSources\s*\(\s*\)/.test(ensureCalendar)) {
+        problems.push('ensureCalendar 迁移时未过滤 local、回退到非 local 候选源');
+      }
+      if (!/if\s+let\s+existing\s*=\s*existing\s*,\s*migrate\s*==\s*false\s*\{/.test(ensureCalendar)) {
+        problems.push('ensureCalendar 对已有且无需迁移的日历应直接复用');
+      }
+      if (!/let\s+calendar\s*=\s*EKCalendar\s*\(\s*for\s*:\s*\.event\s*,\s*eventStore\s*:\s*store\s*\)/.test(ensureCalendar)) {
+        problems.push('ensureCalendar 未创建本 App 自己的 EKCalendar');
+      }
+      if (!/calendar\.title\s*=\s*CalendarService\.calendarName/.test(ensureCalendar)) problems.push('ensureCalendar 未设置日历标题');
+      if (!/calendar\.source\s*=\s*source/.test(ensureCalendar)) problems.push('ensureCalendar 未把候选源赋给新日历');
+      if (!/saveCalendar\s*\(\s*calendar\s*,\s*commit\s*:\s*true\s*\)/.test(ensureCalendar)) problems.push('ensureCalendar 未调用 saveCalendar(calendar, commit: true)');
+      if (!/defaults\.set\s*\(\s*calendar\.calendarIdentifier\s*,\s*forKey\s*:\s*calendarIdKey\s*\)/.test(ensureCalendar)) {
+        problems.push('ensureCalendar 创建成功后未保存 calendarIdentifier');
+      }
+    }
+
+    // ---- 4) status 形状与错误码：available 恒 true；writable 由 allowsContentModifications 决定 ----
+    const status = functionBody('status');
+    if (!status) {
+      problems.push('无法定位 status()');
+    } else {
+      if (!/let\s+permission\s*=\s*permissionState\s*\(\s*\)/.test(status)) problems.push('status() 未调用 permissionState()');
+      if (!/let\s+calendar\s*=\s*permission\s*==\s*"granted"\s*\?\s*findCalendar\s*\(\s*\)\s*:\s*nil/.test(status)) {
+        problems.push('status() 应仅在 granted 时调用 findCalendar()');
+      }
+      if (!/"available"\s*:\s*true/.test(status)) problems.push('status() 的 available 必须恒为 true');
+      if (/"available"\s*:\s*false/.test(code)) problems.push('status() 不应把 available 写成 false');
+      if (!/"writable"\s*:\s*calendar\?\.allowsContentModifications\s*\?\?\s*false/.test(status)) {
+        problems.push('status() 的 writable 必须由 allowsContentModifications 决定');
+      }
+    }
+    for (const errorCode of ['CALENDAR_PERMISSION_DENIED', 'CALENDAR_UNAVAILABLE', 'CALENDAR_NOT_WRITABLE', 'CALENDAR_WRITE_FAILED']) {
+      if (!source.includes('"' + errorCode + '"')) problems.push('缺少错误码 ' + errorCode);
+    }
+    if (!/candidateSources\s*\(\s*\)\.isEmpty/.test(source)) problems.push('sync/ensureCalendar 未区分「没有日历账户」与「日历不可写」');
+
+    return problems.length ? fail(truncateList(problems)) : pass('权限映射 3=granted、1||2||4=denied、无 raw==5，authorized/denied 同步；findCalendar 先按 calendarIdentifier 再按名称且不限 local，ensureCalendar 可回退非 local 源，status.available 恒 true');
   });
 
   return results;
