@@ -5,7 +5,7 @@
 // - 幂等：扫描 ios/Jiangshui 与 ios/JiangshuiWidgets，队友新增 .swift 后重跑即可纳入 Sources
 // - 双 target：主 App Jiangshui（iOS 15.0）+ Widget Extension JiangshuiWidgetsExtension（iOS 16.1）
 // - 扩展以 .appex 形式经 PBXCopyFilesBuildPhase(dstSubfolderSpec=13) 嵌入主 App
-// - 与 ios/project.yml 等价：cn.local.tomorrow / 1.5.2 (70)
+// - 与 ios/project.yml 等价：cn.local.tomorrow / 1.5.2 (71)
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -26,7 +26,7 @@ const WIDGET_DIR = "JiangshuiWidgets";
 const WIDGET_BUNDLE_ID = "cn.local.tomorrow.widgets";
 const BUNDLE_ID = "cn.local.tomorrow";
 const VERSION = "1.5.2";
-const BUILD = "70";
+const BUILD = "71";
 const TARGET_OS = "15.0";
 const WIDGET_OS = "16.1";
 const SWIFT = "5.0";

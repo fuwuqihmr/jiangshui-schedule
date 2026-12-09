@@ -16,9 +16,9 @@
 | Swift 源文件 | 35 个（P1 28 个；P2 新增 SchoolReadController / LeaveRecordsService；P3 新增 SchoolLeaveSessionController / SchoolGeolocationBridge / SchoolLocationPermission / SchoolFilePicker） | 全部 < 720 行/文件，无第三方依赖 |
 | 工程文件 | `Jiangshui.xcodeproj/project.pbxproj`（生成物） | 由 `tools/gen-pbxproj.mjs` 扫描磁盘生成，幂等 |
 | 工程声明 | `project.yml` | XcodeGen 可用；与 pbxproj 常量一致 |
-| 静态门禁 | `tools/check-ios.mjs` 46 项 | 退出码 0 = 全绿 |
+| 静态门禁 | `tools/check-ios.mjs` 53 项 | 退出码 0 = 全绿 |
 | 可侧载产物 | `Jiangshui-unsigned.ipa`（CI artifact） | 未签名，供爱思助手 / Sideloadly 用免费 Apple ID 重签后装真机 |
-| 门禁回归测试 | `tests/` 52 项 | `node --test ios/tests/` |
+| 门禁回归测试 | `tests/` 99 项 | `node --test ios/tests/` |
 | 文档 | 6 份 | CONTRACT / AUDIT / AUDIT-APPENDIX-SERVICES / SHELL-NOTES / PHASE2-SCHOOL / 本报告 |
 
 目录结构：
@@ -34,7 +34,7 @@ ios/
 │   ├── School/       SchoolURLPolicy / SchoolWebViewHost / SchoolProvider / SchoolReadController / LeaveRecordsService / SchoolLeaveSessionController / SchoolGeolocationBridge / SchoolLocationPermission / SchoolFilePicker（未接线）
 │   └── Resources/    Info.plist / PrivacyInfo.xcprivacy / Assets.xcassets / AppIcon-1024.png
 ├── tools/            gen-pbxproj.mjs / check-ios.mjs
-├── tests/            52 项 node --test
+├── tests/            99 项 node --test
 └── docs/             6 份文档
 ```
 

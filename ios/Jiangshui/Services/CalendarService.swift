@@ -1,8 +1,10 @@
 // 【这个文件干什么】把课表写成系统日历事件，也能删掉之前写入的事件；网页点“同步/移除/检查权限”时用到。
 // 【它和谁配合】iOS EventKit 与网页 calendar 按钮；App 只当“抄写员”，不会反过来改课表。
 // 【注意】iOS 事件 ID 是字符串，Android 是数据库行号；JSON 字段形状保持一致。
+// 【颜色】iOS 事件不能单独设色；考试写红色子日历，实验课写蓝色子日历，普通课留在基础日历。
 import Foundation
 import EventKit
+import UIKit
 /// Port of android/app/src/main/java/cn/local/tomorrow/CalendarSync.java.
 /// Android talks to a system calendar provider; iOS uses EventKit. The JSON shape and CALENDAR_*
 /// codes are preserved. eventIds are EKEvent.eventIdentifier strings, not Android row ids.
@@ -10,6 +12,9 @@ import EventKit
 final class CalendarService: CalendarSyncing {
     // 在系统日历里新建的日历名字；用户会在日历 App 的账户列表里看到它。
     static let calendarName = "江水课表"
+    // 考试/实验课各自一个日历；iOS 事件颜色跟随所在日历，不能给单条事件设色。
+    static let examCalendarName = "江水课表·考试"
+    static let labCalendarName = "江水课表·实验"
     // 课程时间统一按北京时间解释，避免手机时区变化后课程漂移。
     static let timeZoneName = "Asia/Shanghai"
     // 一次最多写 5000 条课程；超过就拒绝，防止网页传异常数据把系统日历塞爆。
@@ -51,7 +56,8 @@ final class CalendarService: CalendarSyncing {
     /// 成功返回 written/deleted/failed/skipped/calendarId/lastSyncAt/lastEventCount。
     func sync(payload: JSONObject) async throws -> JSONObject {
         let eventsValue = payload["events"]
-        guard let rows = JSONCompat.array(eventsValue), rows.count <= CalendarService.eventLimit else {
+        guard let rows = JSONCompat.array(eventsValue),
+              rows.count <= CalendarService.eventLimit else {
             return error(code: "CALENDAR_INVALID_EVENT", message: "写入数据无效或课程数量过多")
         }
         var parsed: [RawEvent] = []
@@ -60,15 +66,22 @@ final class CalendarService: CalendarSyncing {
                 return error(code: "CALENDAR_INVALID_EVENT", message: "写入数据中有无效课程")
             }
             let title = object.optString("title").trimmingCharacters(in: .whitespacesAndNewlines)
-            let location = object.optString("location").trimmingCharacters(in: .whitespacesAndNewlines)
-            let description = object.optString("description").trimmingCharacters(in: .whitespacesAndNewlines)
+            let location = object.optString("location").trimmingCharacters(
+                in: .whitespacesAndNewlines)
+            let description = object.optString("description").trimmingCharacters(
+                in: .whitespacesAndNewlines)
             let start = object.optInt64("startMillis", Int64.min)
             let end = object.optInt64("endMillis", Int64.min)
+            let key = object.optString("key")
+            var category = "base"
+            if object.optBool("exam") { category = "exam" }
+            else if object.optBool("lab") || key.contains("/lab-") { category = "lab" }
             if title.isEmpty || javaLength(title) > 200 || javaLength(location) > 200 ||
                 javaLength(description) > 1000 || start == Int64.min || end <= start {
                 return error(code: "CALENDAR_INVALID_EVENT", message: "写入数据中有无效课程")
             }
-            parsed.append(RawEvent(title: title, location: location, notes: description, start: start, end: end))
+            parsed.append(RawEvent(title: title, location: location, notes: description,
+                                   start: start, end: end, category: category))
         }
         let semesterId = payload.optString("semesterId")
         guard await ensureAccess(writeMessage: "需要日历权限才能写入，请在系统设置中允许") else {
@@ -85,6 +98,11 @@ final class CalendarService: CalendarSyncing {
             CalendarService.logFailure("not-writable")
             return error(code: "CALENDAR_NOT_WRITABLE", message: "系统日历当前不可写，请换一个本地日历账户")
         }
+        // 只有本次确有考试/实验课时才建类别日历；失败会回退 base，不阻断同步。
+        let wantsExam = parsed.contains { $0.category == "exam" }
+        let wantsLab = parsed.contains { $0.category == "lab" }
+        let examCalendar = wantsExam ? categoryCalendar("exam", base: calendar) : nil
+        let labCalendar = wantsLab ? categoryCalendar("lab", base: calendar) : nil
         let oldIds = savedEventIds()
         let removal = removeEvents(oldIds)
         if removal.failed > 0 {
@@ -98,7 +116,11 @@ final class CalendarService: CalendarSyncing {
         }
         var writtenIds: [String] = []
         for event in parsed {
-            guard let stored = makeEvent(event, calendar: calendar) else {
+            let target: EKCalendar
+            if event.category == "exam" { target = examCalendar ?? calendar }
+            else if event.category == "lab" { target = labCalendar ?? calendar }
+            else { target = calendar }
+            guard let stored = makeEvent(event, calendar: target) else {
                 _ = removeEvents(writtenIds)
                 CalendarService.logFailure("write")
                 return error(code: "CALENDAR_WRITE_FAILED", message: "写入系统日历失败，请稍后重试")
@@ -112,8 +134,10 @@ final class CalendarService: CalendarSyncing {
         defaults.set(writtenIds.count, forKey: lastCountKey)
         defaults.set(semesterId, forKey: lastSemesterKey)
         _ = defaults.synchronize()
-        CalendarService.log("calendar-sync sync written=" + String(writtenIds.count) + " deleted=" + String(removal.success))
-        return ["ok": true, "written": writtenIds.count, "deleted": removal.success, "failed": 0, "skipped": 0,
+        CalendarService.log("calendar-sync sync written=" + String(writtenIds.count) +
+                            " deleted=" + String(removal.success))
+        return ["ok": true, "written": writtenIds.count, "deleted": removal.success,
+                "failed": 0, "skipped": 0,
                 "calendarId": calendar.calendarIdentifier, "lastSyncAt": syncAt,
                 "lastEventCount": writtenIds.count]
     }
@@ -133,7 +157,8 @@ final class CalendarService: CalendarSyncing {
                                         message: "移除部分失败：成功 " + String(result.success) + " 条，失败 " +
                                             String(result.failed) + " 条，请稍后重试",
                                         written: 0, deleted: result.success, failed: result.failed,
-                                        extra: ["removed": result.success, "remaining": result.failed])
+                                        extra: ["removed": result.success,
+                                                "remaining": result.failed])
             value["calendarId"] = calendarId
             return value
         }
@@ -142,7 +167,8 @@ final class CalendarService: CalendarSyncing {
         defaults.set(0, forKey: lastCountKey)
         defaults.removeObject(forKey: lastSemesterKey)
         _ = defaults.synchronize()
-        CalendarService.log("calendar-sync remove removed=" + String(result.success) + " failed=" + String(result.failed))
+        CalendarService.log("calendar-sync remove removed=" + String(result.success) +
+                            " failed=" + String(result.failed))
         return ["ok": true, "removed": result.success, "failed": 0, "calendarId": calendarId,
                 "lastSyncAt": NSNull(), "lastEventCount": 0]
     }
@@ -152,7 +178,8 @@ final class CalendarService: CalendarSyncing {
     /// 4 是 iOS 17 的“只写权限”，本 App 需要读日历才能找回专用日历，因此按 denied 引导去设置。
     private func permissionState() -> String {
         let raw = EKEventStore.authorizationStatus(for: .event).rawValue
-        // EKAuthorizationStatus: 0 notDetermined, 1 restricted, 2 denied, 3 fullAccess/authorized, 4 writeOnly.
+        // EKAuthorizationStatus: 0 notDetermined, 1 restricted, 2 denied,
+        // 3 fullAccess/authorized, 4 writeOnly.
         if raw == 3 { return "granted" }
         if raw == 1 || raw == 2 || raw == 4 { return "denied" }
         return defaults.bool(forKey: askedKey) ? "denied" : "prompt"
@@ -201,7 +228,8 @@ final class CalendarService: CalendarSyncing {
            let saved = store.calendar(withIdentifier: identifier) {
             return saved
         }
-        for calendar in store.calendars(for: .event) where calendar.title == CalendarService.calendarName {
+        let calendars = store.calendars(for: .event)
+        for calendar in calendars where calendar.title == CalendarService.calendarName {
             defaults.set(calendar.calendarIdentifier, forKey: calendarIdKey)
             return calendar
         }
@@ -212,12 +240,17 @@ final class CalendarService: CalendarSyncing {
     /// 这样既不会写进用户已有日历，也不会因为 local 源被系统隐藏而永远建不出来。
     private func ensureCalendar() -> EKCalendar? {
         let existing = findCalendar()
-        let migrate = (existing.map { $0.source.sourceType == .local } ?? false) && store.sources.contains { $0.sourceType == .calDAV || $0.sourceType == .exchange }
+        let migrate = (existing.map { $0.source.sourceType == .local } ?? false) &&
+            store.sources.contains { $0.sourceType == .calDAV || $0.sourceType == .exchange }
         if let existing = existing, migrate == false {
-            CalendarService.log("calendar-sync existing source=" + CalendarService.sourceLabel(existing.source) + " writable=" + String(existing.allowsContentModifications))
+            CalendarService.log("calendar-sync existing source=" +
+                                CalendarService.sourceLabel(existing.source) +
+                                " writable=" + String(existing.allowsContentModifications))
             return existing
         }
-        let sources = migrate ? candidateSources().filter { $0.sourceType != .local } : candidateSources()
+        let sources = migrate
+            ? candidateSources().filter { $0.sourceType != .local }
+            : candidateSources()
         if sources.isEmpty {
             if migrate { return existing }
             CalendarService.logFailure("no-source")
@@ -231,13 +264,20 @@ final class CalendarService: CalendarSyncing {
                 try store.saveCalendar(calendar, commit: true)
                 defaults.set(calendar.calendarIdentifier, forKey: calendarIdKey)
                 _ = defaults.synchronize()
-                CalendarService.log("calendar-sync created source=" + CalendarService.sourceLabel(source) + " fallback=" + String(index > 0))
+                CalendarService.log("calendar-sync created source=" +
+                                    CalendarService.sourceLabel(source) +
+                                    " fallback=" + String(index > 0))
                 return calendar
             } catch {
-                CalendarService.log("calendar-sync create-failed source=" + CalendarService.sourceLabel(source) + " fallback=" + String(index > 0))
+                CalendarService.log("calendar-sync create-failed source=" +
+                                    CalendarService.sourceLabel(source) +
+                                    " fallback=" + String(index > 0))
             }
         }
-        if let existing = existing { CalendarService.log("calendar-sync keep-local"); return existing }
+        if let existing = existing {
+            CalendarService.log("calendar-sync keep-local")
+            return existing
+        }
         CalendarService.logFailure("create-failed")
         return nil
     }
@@ -265,6 +305,64 @@ final class CalendarService: CalendarSyncing {
             for source in sources where source.sourceType == type { add(source) }
         }
         return result
+    }
+    /// 按需创建/复用考试或实验日历；失败返回 nil，调用方回退基础日历。
+    private func categoryCalendar(_ kind: String, base: EKCalendar) -> EKCalendar? {
+        let name: String
+        if kind == "exam" { name = CalendarService.examCalendarName }
+        else { name = CalendarService.labCalendarName }
+        let idKey = calendarIdKey + "." + kind
+        if let identifier = defaults.string(forKey: idKey), identifier.isEmpty == false,
+           let saved = store.calendar(withIdentifier: identifier),
+           saved.calendarIdentifier != base.calendarIdentifier {
+            return prepareCategory(saved, kind: kind, idKey: idKey)
+        }
+        for calendar in store.calendars(for: .event) where calendar.title == name {
+            if calendar.calendarIdentifier != base.calendarIdentifier {
+                return prepareCategory(calendar, kind: kind, idKey: idKey)
+            }
+        }
+        let calendar = EKCalendar(for: .event, eventStore: store)
+        calendar.title = name
+        calendar.source = base.source
+        calendar.cgColor = categoryColor(kind)
+        do {
+            try store.saveCalendar(calendar, commit: true)
+            guard calendar.allowsContentModifications else {
+                CalendarService.log("calendar-sync category-fallback kind=" + kind)
+                return nil
+            }
+            defaults.set(calendar.calendarIdentifier, forKey: idKey)
+            _ = defaults.synchronize()
+            CalendarService.log("calendar-sync category ready kind=" + kind)
+            return calendar
+        } catch {
+            CalendarService.log("calendar-sync category-fallback kind=" + kind)
+            return nil
+        }
+    }
+    /// 复用已有类别日历时重新设色；只读或保存失败就回退，不让整次同步失败。
+    private func prepareCategory(_ calendar: EKCalendar, kind: String,
+                                 idKey: String) -> EKCalendar? {
+        guard calendar.allowsContentModifications else {
+            CalendarService.log("calendar-sync category-fallback kind=" + kind)
+            return nil
+        }
+        calendar.cgColor = categoryColor(kind)
+        do {
+            try store.saveCalendar(calendar, commit: true)
+            defaults.set(calendar.calendarIdentifier, forKey: idKey)
+            _ = defaults.synchronize()
+            CalendarService.log("calendar-sync category ready kind=" + kind)
+            return calendar
+        } catch {
+            CalendarService.log("calendar-sync category-fallback kind=" + kind)
+            return nil
+        }
+    }
+    /// systemRed/systemBlue 在 iOS 15 可用；EventKit 只接受 CGColor。
+    private func categoryColor(_ kind: String) -> CGColor {
+        return kind == "exam" ? UIColor.systemRed.cgColor : UIColor.systemBlue.cgColor
     }
     /// 把一条课程写进系统日历，成功返回事件 ID；失败返回 nil，由上层决定回滚。
     private func makeEvent(_ raw: RawEvent, calendar: EKCalendar) -> String? {
@@ -317,7 +415,8 @@ final class CalendarService: CalendarSyncing {
     }
 
     /// 在错误对象上附加 written/deleted/failed 等计数，方便网页显示“成功几条、失败几条”。
-    private func errorWithCounts(code: String, message: String, written: Int, deleted: Int, failed: Int,
+    private func errorWithCounts(code: String, message: String, written: Int,
+                                 deleted: Int, failed: Int,
                                  extra: [String: Int]) -> JSONObject {
         var value = error(code: code, message: message)
         value["written"] = written
@@ -369,10 +468,12 @@ final class CalendarService: CalendarSyncing {
     /// 任何写日志失败都静默忽略，绝不影响日历同步本身。
     private static func log(_ line: String) {
         let manager = FileManager.default
-        guard let base = manager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return }
+        guard let base = manager.urls(for: .applicationSupportDirectory,
+                                      in: .userDomainMask).first else { return }
         let url = base.appendingPathComponent("applog.txt")
         do {
-            try manager.createDirectory(at: base, withIntermediateDirectories: true, attributes: nil)
+            try manager.createDirectory(at: base, withIntermediateDirectories: true,
+                                        attributes: nil)
             let formatter = DateFormatter()
             formatter.locale = Locale(identifier: "en_US_POSIX")
             formatter.dateFormat = "MM-dd HH:mm:ss"
@@ -395,5 +496,6 @@ final class CalendarService: CalendarSyncing {
         var notes: String
         var start: Int64
         var end: Int64
+        var category: String
     }
 }

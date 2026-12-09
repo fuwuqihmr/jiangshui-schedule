@@ -763,6 +763,60 @@ iOS 转换口径：用 Pillow `Image.open(...).convert("RGB")` 保存，**不缩
 - **大会话二次同步可能接近网页 30s 上限**：300–600 条事件逐条提交，第二次同步（先删后写）可能超时。真机验证时必须专门跑一次「写入 → 再次写入同一份课表」；若超时另开任务优化（批量 commit / 增量同步），不得在本轮门禁里把 `commit:true` 当缺陷拦掉。
 - **未编译、未真机**：本机无 Xcode；F16 与 5 条测试只证明源码形状。iOS 16 `requestAccess(to:)` / iOS 17+ `requestFullAccessToEvents` 的实际返回状态（3/4）、iCloud/Exchange 日历可写性、专用日历迁移、300–600 条逐条提交耗时、EventKit 权限弹窗，都必须 CI + 真机 + 学校课表验证。
 
+## 第 26 轮：系统日历分色（1.5.2 / 71，2026-12-09，未编译未真机）
+
+本轮由 task-74（实现）、task-75（只读复核）与 task-76（门禁/测试/文档）收口。产品代码仍只改 `Services/CalendarService.swift`（本轮定稿 502 行，sha256 `9d8ca5ff8c295c6238b712498ebe985eab55f58848a4cee718a6e94bcbdd47ed`）；本文件记录门禁、回归、版本与残余风险。
+
+### 26.1 改动面
+
+| 面 | 内容 |
+| --- | --- |
+| 分类 | `sync` 逐条按 `exam > lab > base` 归类：`object.optBool("exam")` 优先；否则 `object.optBool("lab")` 或 key 含 `/lab-` 归实验；其余基础课表。`RawEvent` 携带 `category`。 |
+| 子日历 | 新增「江水课表·考试」与「江水课表·实验」两个日历；`categoryCalendar("exam"/"lab", base:)` 先按 `calendarIdKey + "." + kind` 保存的 identifier 找回，再按标题扫描，均排除基础日历；新建 `EKCalendar` 复用 `base.source`，保存后回写 id。 |
+| 颜色 | EventKit 不允许给单个 `EKEvent` 设色，颜色必须设在日历上：`cgColor` 只在 `categoryCalendar` / `prepareCategory` 设置，exam = `UIColor.systemRed.cgColor`，实验 = `UIColor.systemBlue.cgColor`；`makeEvent`、`ensureCalendar`、`findCalendar` 不设色，基础日历不改色改名。 |
+| 回退 | 子日历不可写或创建/保存异常时写 `calendar-sync category-fallback kind=…`，事件回退基础日历；`prepareCategory` 复用已有子日历时重设颜色，失败同样回退。 |
+| 删除账本 | `eventIds` 仍是单数组（`calendar-sync.eventIds`），一次保存全部类别；`remove()` 用 `savedEventIds()` + `removeEvents(ids)` 覆盖全部类别，清空后再 `saveEventIds([])`。 |
+| 版本 | `project.yml` 三处（base :20 / 主 App :56 / Widget :79）`CURRENT_PROJECT_VERSION` 70→71；`gen-pbxproj.mjs` 的 `BUILD` 70→71，`VERSION` 与三处 `MARKETING_VERSION` 保持 1.5.2；重生成的 pbxproj 主 App 与 Widget 均为 1.5.2 / 71。 |
+
+### 26.2 门禁（F17，总数 52→53）
+
+新增 F17（标题「v1.5.2 日历分色：考试/实验进子日历、颜色设在日历上、基础日历不变、eventIds 单数组」），断言：
+
+- 三个日历名常量、`sync` 分类优先级、`RawEvent` 携带 `category`；
+- `wantsExam` / `wantsLab` + `categoryCalendar("exam"/"lab", base:)`；事件 target 必须是 `examCalendar ?? calendar` / `labCalendar ?? calendar`，其余 `calendar`；
+- `categoryCalendar` 的 idKey、identifier 优先、名称兜底、排除 base、新建 `EKCalendar`、`title` / `source = base.source` / `cgColor` / `saveCalendar(commit:true)`、两处 `category-fallback` + `return nil`；
+- `prepareCategory` 可写守卫、重设 `cgColor`、保存失败回退；
+- 颜色映射 exam 红 / 其余蓝；全文件 `.cgColor =` 恰好 2 处；`makeEvent` 无 `cgColor` / `UIColor`；基础日历不被改色改名；
+- `eventIds` 只有一个键、`sync` 用 `defaults.set(writtenIds)`、`saveEventIds` / `savedEventIds` 单数组、`remove` 用 `savedEventIds()` + `removeEvents(ids)` + `saveEventIds([])` 且不按类别过滤；
+- 分色逻辑不得越界到其他 Swift 文件。
+
+### 26.3 测试
+
+`ios/tests/calendar-sync.test.mjs` 从 5 条扩到 11 条（新增 6 条 source-scan：分类优先级、子日历独立 + `base.source` + `cgColor`、颜色映射且不给 EKEvent 设色、`category-fallback`、`eventIds` 单数组 / remove 覆盖、分色只在 CalendarService 且基础日历不改色改名）；`full-suite.test.mjs` 改 53 项并 push F17；`pbxproj.test.mjs` 的版本断言改 1.5.2 / 71。iOS 测试 93→**99**。
+
+### 26.4 门禁变异（临时副本，已清理）
+
+| 变异 | 结果 |
+| --- | --- |
+| 把 exam/lab 的 target 改回 `calendar`（不再 `??` 子日历） | F17 FAIL（考试事件没有优先写入考试子日历；实验事件没有优先写入实验子日历） |
+| `categoryColor` 的 `UIColor.systemRed` → `systemGreen` | F17 FAIL（颜色映射必须 exam=systemRed、其余=systemBlue） |
+| 删 `sync` 的 category 识别三行 | F17 FAIL（sync 未识别考试/实验事件） |
+
+### 26.5 本机结果（2026-12-09）
+
+- `gen-pbxproj` 连跑两次：RC=0；pbxproj sha256 前/中/后均为 `f6759f0b9e1d644d98b0ceca0f0e3aa135664bb25073061ce8e398d739c87b63`（幂等）；主 App Swift 41 个（共享 1 个）/ 资源 3 个 / 文件引用 51 条，Widget `JiangshuiWidgetsExtension` 3 个 / 资源 0 / iOS 16.1 / bundle `cn.local.tomorrow.widgets`，web folder reference 1 个。
+- `node ios/tools/check-ios.mjs`：**53 项，ok 53，fail 0，退出码 0**；F9「project.yml 3 处版本与 pbxproj 4 个配置均为 1.5.2 / 71」；E1/E2 仍 188 个文件。
+- `node --test ios/tests/`：**99 tests / 99 pass / 0 fail**。
+- `node --test tests/*.test.mjs`（web v1.5.2）：**436 tests / 436 pass / 0 fail**。
+- 未 commit / push。
+
+### 26.6 已知限制 / 未证明（不要当成已解决）
+
+- **`cgColor` 在 iCloud/Exchange 是否被接受需真机**（task-75 中-1）：EventKit 可能忽略非 local 日历的 `cgColor`，或系统日历不显示子日历颜色；F17 只能证明颜色设置在 `EKCalendar` 上、没有错误地设到 `EKEvent`。
+- **`eventIdentifier` 可能变化**（中-2）：`removeEvents` 对查不到的 id 按删除成功处理；若系统在同步后更换 id，账本里的旧 id 会被静默跳过。本轮不改产品，只在文档登记。
+- **逐条 `commit:true` 的大课表可能超 30s**（中-3）：300–600 条事件第二次同步（先删后写）可能接近网页 30s 上限；真机必须专门跑「写入 → 再次写入同一份课表」，若超时另开任务优化。本轮没有把 `commit:true` 改成批量提交，也不在门禁里拦 `commit:true`。
+- **未编译、未真机**：本机无 Xcode；F17、11 条测试与 3 条变异只证明源码形状。考试/实验日历是否出现在系统日历列表、颜色是否实际显示、基础日历是否被系统改名、删除是否覆盖全部类别，都必须 CI + 真机 + 学校课表验证。
+
 ## 尚未取得的证据（不要当成已通过）
 
 | 项 | 需要什么 |

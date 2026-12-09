@@ -16,7 +16,7 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 
 export const BUNDLE_ID = 'cn.local.tomorrow';
 export const MARKETING_VERSION = '1.5.2';
-export const CURRENT_PROJECT_VERSION = '70';
+export const CURRENT_PROJECT_VERSION = '71';
 export const LOOPBACK_FIRST = 47851;
 export const LOOPBACK_LAST = 47860;
 export const HANDLER_NAME = 'jiangshuiBridge';
@@ -2341,7 +2341,7 @@ export function runChecks(root) {
     return problems.length ? fail(truncateList(problems)) : pass('状态机四阶段、请假/销假/续假三表单、pageEnc 分键、15s watchdog、续假失败只记日志、返回回调一次性、考试三字段与实验课四字段透传均在位');
   });
 
-  add('F9', 'project.yml 与 pbxproj 版本常量一致（1.5.2 / 70）', () => {
+  add('F9', 'project.yml 与 pbxproj 版本常量一致（1.5.2 / 71）', () => {
     const yml = projectYml();
     const problems = [];
     const check = (label, re) => { if (!re.test(yml)) problems.push('project.yml 缺 ' + label); };
@@ -3366,6 +3366,149 @@ export function runChecks(root) {
 
     return problems.length ? fail(truncateList(problems)) : pass('权限映射 3=granted、1||2||4=denied、无 raw==5，authorized/denied 同步；findCalendar 先按 calendarIdentifier 再按名称且不限 local，ensureCalendar 可回退非 local 源，status.available 恒 true');
   });
+
+  add('F17', 'v1.5.2 日历分色：考试/实验进子日历、颜色设在日历上、基础日历不变、eventIds 单数组', () => {
+    const files = swiftFiles();
+    const source = files['Jiangshui/Services/CalendarService.swift'] || '';
+    if (!source) return fail('缺少 Jiangshui/Services/CalendarService.swift');
+    const code = stripSwift(source);
+    const problems = [];
+
+    const functionBody = (name) => {
+      const match = new RegExp('func\\s+' + name + '\\s*\\(').exec(code);
+      if (!match) return '';
+      const open = code.indexOf('{', match.index);
+      if (open < 0) return '';
+      const close = matchBalanced(code, open);
+      return close > open ? source.slice(open, close + 1) : '';
+    };
+
+    // ---- 1) 分类识别：exam 优先，其次 lab（显式标记或 key 含 /lab-），其余 base ----
+    if (!/static let calendarName = "江水课表"/.test(source)) problems.push('缺少基础日历名「江水课表」');
+    if (!/static let examCalendarName = "江水课表·考试"/.test(source)) problems.push('缺少考试日历名「江水课表·考试」');
+    if (!/static let labCalendarName = "江水课表·实验"/.test(source)) problems.push('缺少实验日历名「江水课表·实验」');
+    const sync = functionBody('sync');
+    if (!sync) {
+      problems.push('无法定位 sync(payload:)');
+    } else {
+      if (!/var\s+category\s*=\s*"base"/.test(sync)) problems.push('sync 未把默认分类设为 base');
+      const examAt = sync.indexOf('if object.optBool("exam") { category = "exam" }');
+      const labAt = sync.indexOf('else if object.optBool("lab") || key.contains("/lab-") { category = "lab" }');
+      if (examAt < 0) problems.push('sync 未识别考试事件（object.optBool("exam")）');
+      if (labAt < 0) problems.push('sync 未识别实验事件（optBool("lab") 或 key 含 /lab-）');
+      if (examAt >= 0 && labAt >= 0 && !(examAt < labAt)) problems.push('分类识别必须考试优先于实验（exam 在前、lab 在 else if）');
+      if (!/RawEvent\([\s\S]{0,240}?category\s*:\s*category\s*\)/.test(sync)) problems.push('RawEvent 未携带 category，写事件时无法分色');
+
+      const wantsExam = sync.indexOf('let wantsExam = parsed.contains { $0.category == "exam" }');
+      const wantsLab = sync.indexOf('let wantsLab = parsed.contains { $0.category == "lab" }');
+      const examCall = sync.indexOf('categoryCalendar("exam", base: calendar)');
+      const labCall = sync.indexOf('categoryCalendar("lab", base: calendar)');
+      if (wantsExam < 0) problems.push('sync 未按考试事件决定是否创建考试日历');
+      if (wantsLab < 0) problems.push('sync 未按实验事件决定是否创建实验日历');
+      if (examCall < 0) problems.push('sync 未申请考试子日历（categoryCalendar("exam", base:)）');
+      if (labCall < 0) problems.push('sync 未申请实验子日历（categoryCalendar("lab", base:)）');
+      if (wantsExam >= 0 && examCall >= 0 && !(wantsExam < examCall)) problems.push('考试日历应在确认有考试事件后再创建');
+      if (wantsLab >= 0 && labCall >= 0 && !(wantsLab < labCall)) problems.push('实验日历应在确认有实验事件后再创建');
+
+      // 事件写入：考试/实验优先子日历，子日历不可用时回退 base，不能一律写回 base。
+      if (!/if event\.category == "exam" \{ target = examCalendar \?\? calendar \}/.test(sync)) {
+        problems.push('考试事件没有优先写入考试子日历（examCalendar ?? base）');
+      }
+      if (!/else if event\.category == "lab" \{ target = labCalendar \?\? calendar \}/.test(sync)) {
+        problems.push('实验事件没有优先写入实验子日历（labCalendar ?? base）');
+      }
+      if (!/else \{ target = calendar \}/.test(sync)) problems.push('普通课程没有写回基础日历');
+      if (/cgColor/.test(sync)) problems.push('sync 不应直接给事件/日历设色（分色属于 categoryCalendar 的职责）');
+      if (/examIds|labIds|eventIdsByCategory/.test(sync)) problems.push('sync 不应维护按类别拆分的 eventIds');
+    }
+
+    // ---- 2) 子日历：按 kind 建/复用，颜色设在 EKCalendar 上，主题跟随 base.source ----
+    const category = functionBody('categoryCalendar');
+    if (!category) {
+      problems.push('无法定位 categoryCalendar(_:base:)');
+    } else {
+      if (!/if kind == "exam" \{ name = CalendarService\.examCalendarName \}/.test(category)) problems.push('categoryCalendar 未按 exam 选择考试日历名');
+      if (!/else \{ name = CalendarService\.labCalendarName \}/.test(category)) problems.push('categoryCalendar 未按非 exam 选择实验日历名');
+      if (!category.includes('let idKey = calendarIdKey + "." + kind')) problems.push('categoryCalendar 未按 kind 保存独立 calendarIdentifier');
+      if (!/defaults\.string\(forKey: idKey\)/.test(category)) problems.push('categoryCalendar 未读回已保存的类别 calendarIdentifier');
+      if (!/store\.calendar\(withIdentifier: identifier\)/.test(category)) problems.push('categoryCalendar 未按 calendarIdentifier 找回已有类别日历');
+      if (!/saved\.calendarIdentifier != base\.calendarIdentifier/.test(category)) problems.push('categoryCalendar 不得把基础日历当作考试/实验日历复用');
+      if (!/for calendar in store\.calendars\(for: \.event\) where calendar\.title == name/.test(category)) problems.push('categoryCalendar 未按名称兜底查找类别日历');
+      if (!/calendar\.calendarIdentifier != base\.calendarIdentifier/.test(category)) problems.push('categoryCalendar 名称扫描必须排除基础日历');
+      if (!/EKCalendar\(for: \.event, eventStore: store\)/.test(category)) problems.push('categoryCalendar 未创建独立 EKCalendar');
+      if (!/calendar\.title = name/.test(category)) problems.push('categoryCalendar 未设置类别日历标题');
+      if (!/calendar\.source = base\.source/.test(category)) problems.push('类别日历未使用 base.source（否则可能落到不可见源）');
+      if (!/calendar\.cgColor = categoryColor\(kind\)/.test(category)) problems.push('类别颜色没有设在 EKCalendar.cgColor 上');
+      if (!/saveCalendar\(calendar, commit: true\)/.test(category)) problems.push('categoryCalendar 未保存新日历');
+      if ((category.match(/calendar-sync category-fallback kind=/g) || []).length < 2) problems.push('categoryCalendar 的不可写/异常两条失败路径都必须记录 category-fallback');
+      if ((category.match(/return nil/g) || []).length < 2) problems.push('categoryCalendar 失败时必须返回 nil 让调用方回退 base');
+    }
+
+    const prepare = functionBody('prepareCategory');
+    if (!prepare) {
+      problems.push('无法定位 prepareCategory(_:kind:idKey:)');
+    } else {
+      if (!/guard calendar\.allowsContentModifications else/.test(prepare)) problems.push('prepareCategory 未检查类别日历可写');
+      if (!/calendar\.cgColor = categoryColor\(kind\)/.test(prepare)) problems.push('复用类别日历时未重设颜色');
+      if (!/saveCalendar\(calendar, commit: true\)/.test(prepare)) problems.push('复用类别日历时未保存颜色');
+      if (!/calendar-sync category-fallback kind=/.test(prepare)) problems.push('复用失败时未记录 category-fallback');
+    }
+
+    const color = functionBody('categoryColor');
+    if (!color) {
+      problems.push('无法定位 categoryColor(_:)');
+    } else if (!/return kind == "exam" \? UIColor\.systemRed\.cgColor : UIColor\.systemBlue\.cgColor/.test(color)) {
+      problems.push('颜色映射必须 exam=systemRed、其余=systemBlue');
+    }
+    const assignments = code.match(/\.cgColor\s*=/g) || [];
+    if (assignments.length !== 2) problems.push('全文件只允许 2 处 cgColor 赋值（分别在新建/复用类别日历），实际 ' + assignments.length);
+    if (/(?:event|raw|stored)\.cgColor\s*=/.test(code)) problems.push('不能给单条 EKEvent 设色（iOS 事件颜色跟随日历）');
+    const makeEvent = functionBody('makeEvent');
+    if (makeEvent && /cgColor|UIColor/.test(makeEvent)) problems.push('makeEvent 不应设置颜色（颜色属于日历）');
+
+    // ---- 3) 基础日历不变：不得被改色/改名；子日历失败只回退，不阻断 ----
+    const ensure = functionBody('ensureCalendar');
+    if (ensure && /cgColor/.test(ensure)) problems.push('ensureCalendar 不得给基础日历设置 cgColor');
+    const find = functionBody('findCalendar');
+    if (find && /cgColor/.test(find)) problems.push('findCalendar 不得给基础日历设置 cgColor');
+    if (/calendar\.title = CalendarService\.(?:exam|lab)CalendarName/.test(code)) problems.push('基础日历不得被改名成考试/实验日历');
+
+    // ---- 4) eventIds 单数组：一次保存全部类别，remove 删除全部，不按类别拆键 ----
+    if ((source.match(/calendar-sync\.eventIds/g) || []).length !== 1) problems.push('事件 ID 只能有一个 UserDefaults 键 calendar-sync.eventIds');
+    if (!/private let idsKey = "calendar-sync\.eventIds"/.test(source)) problems.push('缺少单数组事件 ID 键 idsKey');
+    if (/idsKey\s*\+\s*"\."|calendar-sync\.eventIds\./.test(source)) problems.push('不得按考试/实验拆分 eventIds 键');
+    if (!/defaults\.set\(writtenIds, forKey: idsKey\)/.test(code)) problems.push('sync 未把本次全部事件 ID 存进单数组');
+    if (!/defaults\.set\(ids, forKey: idsKey\)/.test(code)) problems.push('saveEventIds 未写入单数组');
+    const savedIds = functionBody('savedEventIds');
+    if (!savedIds) problems.push('无法定位 savedEventIds()');
+    else {
+      if (!/defaults\.array\(forKey: idsKey\)/.test(savedIds)) problems.push('savedEventIds 未读单数组');
+      if (!/compactMap \{ \$0 as\? String \}/.test(savedIds)) problems.push('savedEventIds 未逐项转成 String');
+    }
+    const remove = functionBody('remove');
+    if (!remove) {
+      problems.push('无法定位 remove()');
+    } else {
+      if (!/let ids = savedEventIds\(\)/.test(remove)) problems.push('remove 未读取全部事件 ID');
+      if (!/let result = removeEvents\(ids\)/.test(remove)) problems.push('remove 未一次删除全部事件 ID');
+      if (!/saveEventIds\(\[\]\)/.test(remove)) problems.push('remove 成功后未清空单数组');
+      if (/category|examCalendar|labCalendar/.test(remove)) problems.push('remove 不应按类别过滤（必须覆盖基础/考试/实验全部事件）');
+    }
+    const removeEvents = functionBody('removeEvents');
+    if (!removeEvents) problems.push('无法定位 removeEvents(_:)');
+    else if (!/store\.event\(withIdentifier: identifier\)/.test(removeEvents)) problems.push('removeEvents 未按 eventIdentifier 删除');
+
+    // ---- 5) 边界：分色只允许在 CalendarService.swift，其他 Swift 不得复制这套逻辑 ----
+    for (const [relative, text] of Object.entries(files)) {
+      if (relative === 'Jiangshui/Services/CalendarService.swift') continue;
+      if (/examCalendarName|labCalendarName|categoryCalendar\s*\(|categoryColor\s*\(/.test(stripSwift(text))) {
+        problems.push('日历分色逻辑越界到 ' + relative);
+      }
+    }
+
+    return problems.length ? fail(truncateList(problems)) : pass('考试优先/实验其次/base 兜底分类齐全；考试与实验各自独立日历并复用 base.source、cgColor 设在日历且 exam 红/实验蓝；基础日历不改色不改名；eventIds 单数组、remove 覆盖全部类别，分色未越界到其他 Swift 文件');
+  });
+
 
   return results;
 }

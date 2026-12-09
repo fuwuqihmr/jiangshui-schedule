@@ -10,7 +10,7 @@
 
 | 有 | 能做什么 |
 | --- | --- |
-| Windows 上的完整源码（`D:/JS/pkg/02-项目源码/course-change/`） | 已通过 46 项静态门禁、52 项测试（P2 已由 CI 编译；P3 仍未编译） |
+| Windows 上的完整源码（`D:/JS/pkg/02-项目源码/course-change/`） | 已通过 53 项静态门禁、99 项测试（P2 已由 CI 编译；P3 仍未编译） |
 | MacBook | 能装 Xcode、能编译、能跑模拟器（**这才是真正的第一道门**） |
 | 没有 Apple 开发者账号 | 模拟器随便跑；真机只能免费签名（7 天过期、最多 3 个 App） |
 | 没有 iPhone（如果有更好） | 日历写入/通知/后台刷新这四项最终只有真机能定 |
@@ -68,8 +68,8 @@ bash ios/tools/mac-first-run.sh
 1. 打印环境摘要（macOS 版本 / Xcode 路径 / Xcode 版本 / node 版本）
 2. 检查工程与 `web/` 的相对位置是否对（`../web` 存在）
 3. 用 Node 重新生成 `ios/Jiangshui.xcodeproj/project.pbxproj`（幂等）
-4. 跑静态门禁 `ios/tools/check-ios.mjs`（46 项）
-5. 跑校验器自测 `node --test ios/tests/`（52 项）
+4. 跑静态门禁 `ios/tools/check-ios.mjs`（53 项）
+5. 跑校验器自测 `node --test ios/tests/`（99 项）
 6. 用 `xcodebuild` 编译模拟器版本，把完整日志存到 `ios/build-out/first-run-*.log`
 7. 从日志里抽出所有 `error:` 行去重打印
 

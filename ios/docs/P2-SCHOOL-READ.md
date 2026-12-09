@@ -2,7 +2,7 @@
 
 > 交付日期：2026-10-29　实现：Lead（本会话直接开发，未分工）
 > 目标：把「一行不存在的 P2」变成能真正登录学校 → 读课表 → 读假条的 iOS 实现，与 Android 行为对齐。
-> 状态：**v1.5.2 源码已收口，尚未编译、未真机**。上一次真实编译是 commit `9685ab5` 的 v1.5.0（Debug / Release / iphoneos 三条链路 BUILD SUCCEEDED、0 error，未签名 IPA 3,243,844 B；当时静态门禁 50/50、iOS 83 测试、web 391 测试全绿）。v1.5.2 的实验课透传、备选图标与系统日历只做了静态校验。**尚未用真实学校账号跑通** —— 真机验证是唯一的验收口径。
+> 状态：**v1.5.2 源码已收口，尚未编译、未真机**。上一次真实编译是 commit `9685ab5` 的 v1.5.0（Debug / Release / iphoneos 三条链路 BUILD SUCCEEDED、0 error，未签名 IPA 3,243,844 B；当时静态门禁 50/50、iOS 83 测试、web 391 测试全绿）。v1.5.2 的实验课透传、备选图标、系统日历与日历分色只做了静态校验。**尚未用真实学校账号跑通** —— 真机验证是唯一的验收口径。
 > 真机验证清单见 §7，必须用真实学校账号跑一遍本文件才算「P2 完成」。
 
 ## 1. 新增/改动的文件
@@ -23,7 +23,7 @@
 | `Jiangshui/Web/LocalServer.swift` | 399 | P0 页面服务自愈：健康判定/代际/1.5s waiting/端口回退 |
 | `Jiangshui/Web/WebHost.swift` | 559 | P0 错误遮罩、`retryPage()` stop→start、0.4s 自动重试一次 |
 | `Jiangshui/App/RootView.swift` | 138 | P0 错误卡片标题与「重试」按钮 |
-| `tools/check-ios.mjs` | — | F8 P2/P3 门禁 + F10-F16 + G1（当前 52 项） |
+| `tools/check-ios.mjs` | — | F8 P2/P3 门禁 + F10-F17 + G1（当前 53 项） |
 
 未改动：`android/`、`harmony/`。`web/` 当前是 **v1.5.2：43 个文件 / 436 项测试**；共享层不再冻结单一文件数/哈希，改由 `ios/tools/shared-layer-manifest.json` 逐文件登记（当前 188 = web 43 + android 145），只报 missing/extra/changed。`web/state-sync.mjs`（保存三层兜底，见 §10）与 `web/jiaowu-lab.mjs`（实验课页面解析）都在当前清单内。
 
@@ -124,8 +124,8 @@ start(host:completion:)
 ```bash
 cd ios
 node tools/gen-pbxproj.mjs     # 幂等；自动收录新 .swift（当前 Swift 41 个）
-node tools/check-ios.mjs       # 52 项静态门禁
-node --test tests/             # 93 项桥接/工程一致性测试
+node tools/check-ios.mjs       # 53 项静态门禁
+node --test tests/             # 99 项桥接/工程一致性测试
 cd .. && node --test tests/*.test.mjs   # web 共享层 436 项
 ```
 
@@ -163,12 +163,12 @@ Sideloadly 重签的 IPA 在真机首次登录成功后，课表已能显示，�
 ### 10.5 状态与验收
 
 - 已落盘：`web/state-sync.mjs`、`web/app.mjs` 三层兜底；`StateStore` 冲突日志；上表四条运行期修复；`BridgeDispatcher` 显式回包防御。
-- 静态门禁 **52/52**、iOS **93 pass**、web **436 pass**（`node tools/check-ios.mjs` / `node --test tests/` / `node --test tests/*.test.mjs`）。
+- 静态门禁 **53/53**、iOS **99 pass**、web **436 pass**（`node tools/check-ios.mjs` / `node --test tests/` / `node --test tests/*.test.mjs`）。
 - **尚未重新编译、重签、真机复跑**：本机无 Xcode，结论只到静态与 Node 层。下一次真机重点验：首次登录不弹保存冲突、点「返回课表」立即取消、假条同步不再恒 `NEED_SESSION`、登录等待不再被 60s 误杀（现已改为 6s 呈现 + 180s 前台倒计时，见 §13）。
 
 ## 11. P3 进展：顶部白条、无头核对、请假深链、上传与定位（2026-10-30）
 
-静态门禁已扩到 **52 项**：F10 增补白条 A 方案断言，新增 F11（无头核对）与 F12（请假深链 + 上传/定位资产）；task-55 新增 F13（页面服务自愈）与 F14（登录时钟，见 §13）；task-69 新增 F15（备选图标主题，见 §14）；task-73 新增 F16（系统日历权限映射与候选源，见 §15）。以下各项仍需真机/真账号验证，本机只到静态层。
+静态门禁已扩到 **53 项**：F10 增补白条 A 方案断言，新增 F11（无头核对）与 F12（请假深链 + 上传/定位资产）；task-55 新增 F13（页面服务自愈）与 F14（登录时钟，见 §13）；task-69 新增 F15（备选图标主题，见 §14）；task-73 新增 F16（系统日历权限映射与候选源，见 §15）；task-76 新增 F17（日历分色，见 §16）。以下各项仍需真机/真账号验证，本机只到静态层。
 
 ### 11.1 顶部白条：WebView 只落底部安全区
 
@@ -214,7 +214,7 @@ Sideloadly 重签的 IPA 在真机首次登录成功后，课表已能显示，�
 
 ### 11.6 状态
 
-- 静态门禁 **52/52**、iOS **93 pass**、web **436 pass**（`node tools/check-ios.mjs` / `node --test tests/` / `node --test tests/*.test.mjs`）。
+- 静态门禁 **53/53**、iOS **99 pass**、web **436 pass**（`node tools/check-ios.mjs` / `node --test tests/` / `node --test tests/*.test.mjs`）。
 - **考试/实验课透传、P0 修复与备选图标本轮未编译**；白条视觉、无头容器是否被 WebKit 降频、请假深链回跳、上传/定位两条 P3 偏离都已随 v1.5.0 编译，但仍需 Mac + 真机复核。
 
 ## 12. 考试字段透传（S 档，2026-11-24，未编译验证）
@@ -249,14 +249,14 @@ Sideloadly 重签的 IPA 在真机首次登录成功后，课表已能显示，�
 
 ### 13.3 状态
 
-- 本机静态门禁 **52/52**，iOS 回归 **93/93**，web **436/436**，gen 幂等 sha `472dd353…31156`（2026-12-08 重生成）。task-58/59 的 reading 换代与旧导航身份校验已并入 F14/F13，仍不新增编号；task-69 的实验课/图标另立 F15；task-73 的系统日历另立 F16。
+- 本机静态门禁 **53/53**，iOS 回归 **99/99**，web **436/436**，gen 幂等 sha `f6759f0b…c87b63`（2026-12-09 重生成）。task-58/59 的 reading 换代与旧导航身份校验已并入 F14/F13，仍不新增编号；task-69 的实验课/图标另立 F15；task-73 的系统日历另立 F16。
 - **未编译、未真机**：端口占用/系统回收时的 1.5s 换端口、`stop→start` 后 WKWebView 重载、真机锁屏/切后台时 180s 的累计与恢复、错误卡片布局与按钮交互，都必须由 CI 编译 + 真机（含学校账号）验证。
 
 ### 13.4 回前台加载会话与 terminate 看门狗（task-62/task-64）
 
 - **回前台首次加载失败误弹遮罩（task-61）**：`WebHost` 新增 `isAutoRetryRound`，`retryPage(autoRetry:)` 只在手动重试时清零标记、自动重试轮保留当前加载会话；`beginLoadSession()` 统一清四项并取消旧 work；scene 回到 `.active` 时先 `beginLoadSession()` 再 `startIfNeeded()` / `resumePageIfReady()`；`loadIndex` 的 `autoRound` 分支不再重复开轮；`didFinish` 清标记。
 - **加载中进程回收（task-64）**：`webViewWebContentProcessDidTerminate` 先捕获 `pendingNavigation`；若同一端口仍在加载，挂 1.5s `DispatchWorkItem` 看门狗。超时后仍满足 `pageLoaded == false`、`isLoading`、`currentLoadPort == port`、`currentNavigation === pendingNavigation` 四条件时，清 `isLoading`、写 `page-terminate-recover port=…`、`loadIndex(port: port, force: true)`；原 early-return 保留在看门狗之后，避免同一轮重复启动。
-- **门禁与回归**：F13 增补上述形状（`beginLoadSession`、scene 顺序、retry 分支、`loadIndex` 分支、`page-load-*` 日志、看门狗四条件与只调度一次），F13/F14 之后 F15 另立，task-73 又新增 F16，总数 52 项；`ios/tests/p0-fixes.test.mjs` 第 11 条同步，iOS 回归 93。变异「删 scene 的 beginLoadSession / auto 轮无条件重开 / 删 terminate 合并守卫 / 删看门狗 / 1.5→2.0 / 弱化四条件 / 删 early-return」均能红。
+- **门禁与回归**：F13 增补上述形状（`beginLoadSession`、scene 顺序、retry 分支、`loadIndex` 分支、`page-load-*` 日志、看门狗四条件与只调度一次），F13/F14 之后 F15 另立，task-73 又新增 F16、task-76 新增 F17，总数 53 项；`ios/tests/p0-fixes.test.mjs` 第 11 条同步，iOS 回归 99。变异「删 scene 的 beginLoadSession / auto 轮无条件重开 / 删 terminate 合并守卫 / 删看门狗 / 1.5→2.0 / 弱化四条件 / 删 early-return」均能红。
 - **未验证**：本轮未编译、未真机；WebKit 在真机后台被回收时的 `scenePhase` 时序、回前台首次加载失败是否仍误弹、看门狗 1.5s 后能否在同端口恢复，都必须 CI + 真机/模拟器验证。
 
 ## 14. 实验课透传与备选图标（v1.5.2，2026-11-27，未编译验证）
@@ -308,3 +308,29 @@ Sideloadly 重签的 IPA 在真机首次登录成功后，课表已能显示，�
 - **没有把逐条 `commit:true` 改成批量 commit**：本轮保留 `saveCalendar(commit:true)`、`store.save(...,commit:true)`、`remove(...,commit:true)`。没有改成批量提交，是因为 `eventIdentifier` 在批量 commit 之前是否已经可用尚未验证，且失败回滚的计数语义会随之改变（当前按「逐条成功才记 id、失败回滚已写 id」实现）。
 - **大会话二次同步可能超时**：300–600 条事件逐条提交，第二次同步（先删后写）可能接近网页侧 30 秒的等待上限；真机验证时必须专门跑一次「写入 → 再次写入同一份课表」，若超时另开任务优化（批量 commit 或增量同步），不要在本轮门禁里把 `commit:true` 当缺陷拦掉。
 - **未验证**：v1.5.2 / 70 尚未重新编译、未真机；EventKit 的权限弹窗（3/4 两种状态）、iCloud/Exchange 日历的实际可写性、专用日历迁移、逐条提交在 300–600 条时的耗时，都必须 CI + 真机 + 学校课表验证。
+
+## 16. 日历分色（v1.5.2 / 71，2026-12-09，未编译未真机）
+
+本轮由 task-74（实现）、task-75（只读复核）与 task-76（门禁/测试/文档）收口。产品仍只改 `Services/CalendarService.swift`（502 行，sha256 `9d8ca5ff8c295c6238b712498ebe985eab55f58848a4cee718a6e94bcbdd47ed`）；网页仍通过 `calendarStatus` / `calendarSync` / `calendarRemove` 使用，不新增 action。
+
+### 16.1 分色语义
+
+- **分类**：`sync` 逐条按 `exam > lab > base` 归类。`object.optBool("exam")` 优先；否则 `object.optBool("lab")` 或渠道 key 含 `/lab-` 归实验；其余进基础课表。`RawEvent` 携带 `category`。
+- **三个日历**：基础课表仍是「江水课表」；考试进「江水课表·考试」，实验进「江水课表·实验」。`categoryCalendar(kind, base:)` 先用 `calendarIdKey + "." + kind` 保存的 `calendarIdentifier` 找回，再按标题扫描，两条路径都必须排除基础日历；新建 `EKCalendar` 时 `source = base.source`，保存后回写 id。
+- **颜色只能设在日历上**：EventKit 不允许给单个 `EKEvent` 设色。`cgColor` 只在 `categoryCalendar` / `prepareCategory` 设置，exam 用 `UIColor.systemRed.cgColor`、实验用 `UIColor.systemBlue.cgColor`；`makeEvent`、`ensureCalendar`、`findCalendar` 不设色，基础日历不改色、不改名。
+- **回退**：子日历不可写、创建或保存失败时写 `calendar-sync category-fallback kind=…`，该条事件回退基础日历；`prepareCategory` 复用已有子日历会重设颜色，失败同样回退。
+- **删除账本**：`eventIds` 仍是一个数组（`calendar-sync.eventIds`），一次保存全部类别；`remove()` 用 `savedEventIds()` + `removeEvents(ids)` 覆盖全部类别，清空后再 `saveEventIds([])`。
+- **版本**：`project.yml` 三处 `CURRENT_PROJECT_VERSION` 70→71、`gen-pbxproj.mjs` 的 `BUILD` 70→71，`MARKETING_VERSION` 保持 1.5.2；重生成后主 App 与 Widget 均为 1.5.2 / 71。
+
+### 16.2 门禁与回归
+
+- **F17（新增 1 项，总数 52→53）**：锁分类优先级、`RawEvent.category`、`wantsExam`/`wantsLab`、`categoryCalendar("exam"/"lab", base:)`、事件 target 的 `examCalendar ?? calendar` / `labCalendar ?? calendar`、子日历 idKey/identifier 优先/名称兜底/排除 base/`source=base.source`/`cgColor`/保存、两处 `category-fallback`、`prepareCategory`、颜色映射（exam 红、其余蓝）、`.cgColor =` 恰好 2 处、`makeEvent` 无 `cgColor`/`UIColor`、基础日历不改色改名、`eventIds` 单数组与 `remove` 全删，以及分色逻辑不越界到其他 Swift 文件。
+- **回归测试**：`ios/tests/calendar-sync.test.mjs` 从 5 条扩到 11 条（新增 6 条 source-scan），`full-suite.test.mjs` 同步 53 项；iOS 测试从 93 增至 99。
+- **变异（临时副本，已清理）**：把 exam/lab 的 target 改回 `calendar`、把 `UIColor.systemRed` 改 `systemGreen`、删 `sync` 的 category 识别三行，三条都能让 F17 红。
+
+### 16.3 残余风险（待真机）
+
+- **`cgColor` 在 iCloud/Exchange 是否被接受**（task-75 中-1）：EventKit 可能忽略非 local 子日历的颜色，系统日历也可能不展示；F17 只能保证颜色设在 `EKCalendar` 上、没有错误地设到 `EKEvent`。
+- **`eventIdentifier` 可能变化**（中-2）：`removeEvents` 对查不到的 id 按成功处理；系统若在同步后更换 id，旧 id 会被静默跳过。本轮不改产品。
+- **逐条 `commit:true` 的大课表可能超 30s**（中-3）：300–600 条事件第二次同步（先删后写）可能接近网页 30s 上限；真机需专门跑「写入 → 再次写入同一份课表」，若超时另开任务优化。本轮不改批量提交，也不在门禁里拦 `commit:true`。
+- **未验证**：v1.5.2 / 71 尚未编译、未真机；考试/实验日历是否出现在系统日历列表、颜色是否实际显示、基础日历是否被系统改名、`remove` 是否覆盖全部类别，都必须 CI + 真机 + 学校课表验证。
