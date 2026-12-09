@@ -44,7 +44,7 @@ jobs:
             test -n "$IPA"
             gh release delete ios-ci-2b6c830 --repo "${{ github.repository }}" --yes || true
             gh release create ios-ci-2b6c830 "$IPA" --repo "${{ github.repository }}" \
-              --title "iOS 1.5.2 未签名 IPA（cd7e5bb）" \
+              --title "iOS 1.5.2 未签名 IPA（2b6c830）" \
               --notes "CI run 48277179107 / commit 2b6c830。未签名，仅供 Sideloadly 等工具重签后侧载。"
           } > /tmp/rel.log 2>&1
           rc=$?
